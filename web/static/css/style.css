@@ -1,0 +1,124 @@
+/* The look borrows from road signs: a green direction sign for the open location,
+   a yellow sign for warnings, and Overpass, a typeface based on highway lettering. */
+
+@font-face {
+  font-family: "Overpass";
+  src: url("../vendor/overpass-latin-ext-wght-normal.woff2") format("woff2");
+  font-weight: 100 900;
+  unicode-range: U+0100-02FF, U+1E00-1EFF;
+}
+@font-face {
+  font-family: "Overpass";
+  src: url("../vendor/overpass-latin-wght-normal.woff2") format("woff2");
+  font-weight: 100 900;
+  unicode-range: U+0000-00FF, U+2000-206F, U+20AC;
+}
+
+:root {
+  --sign-green: #00573f;
+  --sign-yellow: #ffcb1f;
+  --ink: #1b2a33;
+  --ink-soft: #566570;
+  --line: #ccd5da;
+  --panel: #ffffff;
+  --field: #eef2f4;
+}
+
+* { box-sizing: border-box; }
+[hidden] { display: none !important; }
+
+body {
+  margin: 0;
+  height: 100dvh;
+  display: grid;
+  grid-template-columns: 340px 1fr;
+  font: 400 16px/1.4 "Overpass", "Segoe UI", sans-serif;
+  color: var(--ink);
+}
+
+/* ---------- panel ---------- */
+.panel { overflow-y: auto; padding: 12px; background: var(--panel); }
+section { padding: 0 6px; margin-top: 26px; }
+h2 { margin: 0 0 8px; font-size: 17px; font-weight: 750; }
+
+.sign {
+  padding: 18px 18px 13px;
+  color: white;
+  background: var(--sign-green);
+  border-radius: 10px;
+  box-shadow: inset 0 0 0 4px var(--sign-green), inset 0 0 0 6px white;
+}
+.sign h1 { margin: 0; font-size: 31px; font-weight: 700; line-height: 1.1; overflow-wrap: anywhere; }
+.sign p { margin: 5px 0 0; }
+
+/* ---------- forms ---------- */
+label { display: block; margin: 12px 0 4px; font-weight: 600; }
+output { float: right; }
+input, button { font: inherit; color: inherit; }
+input:not([type="checkbox"], [type="range"]) {
+  width: 100%; min-width: 0;
+  padding: 8px 10px 6px;
+  background: var(--field);
+  border: 1px solid transparent;
+  border-bottom-color: var(--ink-soft);
+  border-radius: 4px 4px 0 0;
+}
+input::placeholder { color: var(--ink-soft); }
+input[type="range"] { width: 100%; margin: 0; }
+input[type="range"], input[type="checkbox"] { accent-color: var(--sign-green); }
+
+button {
+  padding: 8px 13px 6px;
+  font-weight: 650;
+  background: white;
+  border: 1.5px solid var(--ink);
+  border-radius: 5px;
+  cursor: pointer;
+}
+button:hover { background: var(--field); }
+button:disabled { opacity: .5; cursor: progress; }
+.main-action { color: white; background: var(--sign-green); border-color: var(--sign-green); }
+.main-action:hover { background: #003f2e; }
+.plain { padding-inline: 6px; border-color: transparent; }
+:focus-visible { outline: 3px solid #1a73c7; outline-offset: 2px; }
+
+.row { display: flex; gap: 8px; }
+#new-location .row { margin-top: 14px; }
+.hint { margin: 8px 0 0; color: var(--ink-soft); }
+#status { margin: 12px 0 0; padding-left: 10px; border-left: 4px solid var(--ink-soft); }
+.warning, #status.warning {
+  margin: 10px 0 0;
+  padding: 10px 12px 8px;
+  background: var(--sign-yellow);
+  border: 0;
+  border-radius: 6px;
+  box-shadow: inset 0 0 0 2px var(--sign-yellow), inset 0 0 0 3.5px var(--ink);
+}
+
+/* ---------- lists ---------- */
+.choices { list-style: none; margin: 0; padding: 0; }
+.choices button {
+  display: flex; justify-content: space-between; gap: 12px;
+  width: 100%;
+  padding: 9px 4px 7px;
+  text-align: left; font-weight: 500;
+  border: 0; border-bottom: 1px solid var(--line); border-radius: 0;
+}
+.choices button[aria-current="true"] { font-weight: 750; color: var(--sign-green); }
+.choices span { color: var(--ink-soft); font-weight: 400; white-space: nowrap; }
+
+.layer { display: flex; align-items: center; gap: 9px; margin: 0; padding: 4px 0; font-weight: 400; cursor: pointer; }
+.layer input { width: 17px; height: 17px; margin: 0; }
+.layer span:last-child { margin-left: auto; color: var(--ink-soft); font-variant-numeric: tabular-nums; }
+.swatch { width: 12px; height: 12px; border-radius: 50%; }
+.swatch.road { width: 18px; height: 5px; border-radius: 2px; }
+
+/* ---------- map ---------- */
+#map { min-width: 0; font-family: inherit; background: #f3f5f6; cursor: crosshair; }
+/* Fade the background map so our own roads and places stand out */
+.leaflet-tile-pane { filter: grayscale(1) opacity(.45); }
+
+@media (max-width: 720px) {
+  body { grid-template: 45dvh 1fr / 1fr; }
+  #map { order: -1; }
+}
