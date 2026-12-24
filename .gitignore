@@ -1,0 +1,9 @@
+# Python leftovers
+__pycache__/
+*.pyc
+.venv/
+.pytest_cache/
+
+# Downloaded locations stay on your computer; only the Kilkenny example is shared
+data/locations/*
+!data/locations/kilkenny.json
