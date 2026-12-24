@@ -1,0 +1,59 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Transit System</title>
+  <link rel="icon" href="data:,">
+  <link rel="stylesheet" href="/static/vendor/leaflet.css">
+  <link rel="stylesheet" href="/static/css/style.css">
+</head>
+<body>
+  <aside class="panel">
+    <!-- The green road sign shows the location that is open -->
+    <header class="sign">
+      <h1 id="sign-name">Transit System</h1>
+      <p id="sign-detail">Choose a location to begin</p>
+    </header>
+
+    <section>
+      <h2>Saved locations</h2>
+      <ul id="saved-list" class="choices"></ul>
+    </section>
+
+    <section id="layers" hidden>
+      <h2>On the map</h2>
+      <div id="layer-list"></div>
+    </section>
+
+    <section>
+      <h2>Add a location</h2>
+      <form id="search-form" class="row">
+        <input id="search-text" type="search" aria-label="Place name" placeholder="Town, city or address" required>
+        <button>Search</button>
+      </form>
+      <ul id="search-results" class="choices"></ul>
+      <p id="pick-hint" class="hint">Search for a place, or click anywhere on the map.</p>
+
+      <form id="new-location" hidden>
+        <label for="new-name">Name</label>
+        <input id="new-name" maxlength="60" required>
+        <label for="radius">Radius <output id="radius-text" for="radius"></output></label>
+        <input id="radius" type="range" step="500">
+        <p id="radius-warning" class="warning" hidden></p>
+        <div class="row">
+          <button type="button" id="check-size">Check size</button>
+          <button type="submit" id="download" class="main-action">Download</button>
+          <button type="button" id="cancel" class="plain">Cancel</button>
+        </div>
+      </form>
+      <p id="status" role="status" hidden></p>
+    </section>
+  </aside>
+
+  <main id="map" aria-label="Map"></main>
+
+  <script src="/static/vendor/leaflet.js"></script>
+  <script type="module" src="/static/js/main.js"></script>
+</body>
+</html>
