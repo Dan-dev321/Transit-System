@@ -10,9 +10,11 @@ from functools import lru_cache
 
 import requests
 
-from transit.land_use import AMENITIES, LEISURE_PLACES
-from transit.location import Location
-from transit.osm_parser import DEFAULT_SPEED_KPH, parse_places, parse_roads
+from transit.land_use import AMENITIES, AREA_SCENERY, LEISURE_PLACES, LINE_SCENERY, VISITOR_PLACES
+from transit.location import FORMAT, Location
+from transit.neighbourhoods import group_homes
+from transit.osm_parser import DEFAULT_SPEED_KPH, parse_places, parse_roads, parse_scenery, parse_stops
+from transit.surroundings import choose_landmarks, fill_in_purposes
 
 SEARCH_URL = "https://nominatim.openstreetmap.org/search"
 OVERPASS_URL = "https://overpass-api.de/api/interpreter"
@@ -46,7 +48,7 @@ def search(text: str) -> list[dict]:
 
 def count_features(lat: float, lon: float, radius_m: float) -> dict:
     """Ask how much is in an area without downloading it."""
-    query = _build_query(lat, lon, radius_m, output="count")
+    query = _build_query(lat, lon, radius_m, output="count", background=False)
     counts = [int(e["tags"]["total"]) for e in _ask_overpass(query) if e["type"] == "count"]
     if len(counts) != 2:
         raise OpenStreetMapError("OpenStreetMap sent an incomplete answer. Try again in a minute.")
@@ -55,27 +57,48 @@ def count_features(lat: float, lon: float, radius_m: float) -> dict:
 
 def download_location(name: str, lat: float, lon: float, radius_m: float) -> Location:
     """Download everything inside a circle and turn it into a Location."""
-    elements = _ask_overpass(_build_query(lat, lon, radius_m, output="body geom"))
+    elements = _ask_overpass(_build_query(lat, lon, radius_m, output="body geom", background=True))
+    # Something can match two searches, such as a park that is also a recreation ground.
+    elements = list({(e["type"], e["id"]): e for e in elements}.values())
     roads = parse_roads(elements, (lat, lon), radius_m)
     if not roads:
         raise OpenStreetMapError("There are no roads here for buses to use. Pick somewhere else, or a larger radius.")
+    scenery = parse_scenery(elements, (lat, lon), radius_m)
+    places = fill_in_purposes(parse_places(elements, (lat, lon), radius_m), scenery)
+    choose_landmarks(places)
+    neighbourhoods, places = group_homes(places, roads, (lat, lon))
     return Location(
         name=name, lat=lat, lon=lon, radius_m=radius_m,
-        source="OpenStreetMap", saved_on=date.today().isoformat(),
-        roads=roads, places=parse_places(elements, (lat, lon), radius_m),
+        source="OpenStreetMap", saved_on=date.today().isoformat(), format=FORMAT,
+        roads=roads, neighbourhoods=neighbourhoods, places=places,
+        stops=parse_stops(elements, (lat, lon), radius_m), scenery=scenery,
     )
 
 
-def _build_query(lat: float, lon: float, radius_m: float, output: str) -> str:
+def _build_query(lat: float, lon: float, radius_m: float, output: str, background: bool) -> str:
     """Write a request in Overpass's own query language.
 
-    way = lines only; nwr = nodes, ways and relations; around = within a circle.
+    way = lines only; wr = ways and relations; nwr = nodes too; around = within a circle.
     Brackets group several searches together, and `out` sends back the results.
     """
     circle = f"(around:{radius_m:.0f},{lat:.6f},{lon:.6f})"
     road_kinds = "|".join(DEFAULT_SPEED_KPH)
     amenities = "|".join(AMENITIES)
     leisure = "|".join(LEISURE_PLACES)
+    visitors = " ".join(f'nwr{circle}["{key}"="{value}"];' for key, value in VISITOR_PLACES)
+    # Lines are searched as ways, because their relations can be a whole country long.
+    areas = " ".join(f'wr{circle}["{key}"="{value}"];' for key, value in AREA_SCENERY)
+    lines = " ".join(f'way{circle}["{key}"="{value}"];' for key, value in LINE_SCENERY)
+    background_search = f"""
+        (
+          {areas}
+          {lines}
+          way{circle}["natural"="coastline"];
+          nwr{circle}["railway"~"^(station|halt|tram_stop)$"];
+          node{circle}["highway"="bus_stop"];
+        );
+        out {output};
+    """
     return f"""
         [out:json][timeout:{OVERPASS_TIMEOUT_S}];
         way{circle}["highway"~"^({road_kinds})$"];
@@ -86,8 +109,10 @@ def _build_query(lat: float, lon: float, radius_m: float, output: str) -> str:
           nwr{circle}["office"];
           nwr{circle}["amenity"~"^({amenities})$"];
           nwr{circle}["leisure"~"^({leisure})$"];
+          {visitors}
         );
         out {output};
+        {background_search if background else ""}
     """
 
 
