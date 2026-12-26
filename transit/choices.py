@@ -26,7 +26,7 @@ def walking_time(distances: np.ndarray, rules=make_rules()) -> np.ndarray:
 
 def driving_time(distances: np.ndarray, rules=make_rules()) -> np.ndarray:
     km = distances * guess.DETOUR / 1000
-    fuel = km * guess.CAR_LITRES_PER_100KM / 100 * rules.fuel_price
+    fuel = km * rules.car_litres / 100 * rules.fuel_price
     return km / (rules.car_kph * rules.traffic) * 60 + rules.parking + as_minutes(fuel, rules)
 
 

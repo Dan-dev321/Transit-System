@@ -17,7 +17,7 @@ def describe_passengers(result: Passengers, demand: Demand, network: Network, li
                         pathfinders: Pathfinders, rules=make_rules()) -> dict:
     residents = np.array(demand.people.neighbourhood_residents)
     walk = result.walk_from_homes
-    cost = sum(use.cost for use in result.lines)
+    cost = result.fixed_cost + sum(use.cost for use in result.lines)
     boardings = sum(use.boardings for use in result.lines)
     return {
         "riders": round(result.riders),
@@ -31,6 +31,7 @@ def describe_passengers(result: Passengers, demand: Demand, network: Network, li
         "vehicles_each": round(result.vehicles_each, 2),
         "cost": round(cost),
         "income": round(result.income),
+        "fixed_cost": round(result.fixed_cost),
         "cost_each": round(cost / result.riders, 2) if result.riders >= 1 else None,
         "boardings": round(boardings),
         "warnings": result.warnings,

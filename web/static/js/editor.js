@@ -4,18 +4,19 @@
 import * as api from "./api.js";
 import { hideCard, showCard } from "./card.js";
 import {
-  change, moveStop, network, onPlanChange, plan, routeCalled, routesAt, run, stopCalled, undo,
+  change, lineOf, moveStop, network, onPlanChange, plan, routeCalled, routesAt, run, stopCalled, undo,
 } from "./plan.js";
 import * as results from "./results.js";
 import { isEditing, isOpen, onScreenChange, update } from "./screen.js";
-import { badge, byId, clock, count, euros, inputBox, minutesOf, redraw, roughly, showStatus, smallButton, textSpan } from "./ui.js";
+import { timetable } from "./timetable.js";
+import { badge, byId, clock, count, euros, inputBox, redraw, roughly, showStatus, smallButton, textSpan } from "./ui.js";
 
 const COLORS = ["#c2321f", "#1f6fb5", "#2c8a3d", "#8a3fa0", "#c96a00", "#0d8a8a", "#b0286f", "#6b5a2e"];
 
 let editing = null;         // id of the route being changed
 let insertAfter = null;     // position in the route to add the next stop after, or null for the end
 let selectedStop = null;    // id of the stop whose card is shown
-let showingStops = false;   // whether the card lists the route's stops
+let showing = null;         // what the card is about: "stops", "timetable", or null for the chosen stop
 let before = null;          // the results when this route was opened, to compare with
 
 export const editedRoute = () => editing;
@@ -29,7 +30,7 @@ const changeRoute = (edit) => run(() => editing && change((copy) => edit(routeCa
 export function edit(id) {
   editing = id;
   insertAfter = selectedStop = null;
-  showingStops = false;
+  showing = null;
   before = results.current();
   if (!isEditing() || isOpen("locations")) update({ mode: "edit", drawer: null });
   else draw();
@@ -39,7 +40,7 @@ export function edit(id) {
 function selectStop(id) {
   selectedStop = id;
   if (id) insertAfter = null;
-  showingStops = false;
+  showing = null;
   if (isOpen("locations")) update({ drawer: null });
   else draw();
   whenSelected();
@@ -51,7 +52,7 @@ function draw() {
   if (!isEditing() || !plan.answer) return;
   // What was being edited may have just been deleted, by this change or by Undo.
   if (editing && !routeCalled(editing)) editing = null;
-  if (!editing) showingStops = false;
+  if (!editing) showing = null;
   if (selectedStop && !stopCalled(selectedStop)) selectedStop = null;
   if (!editing || insertAfter >= routeCalled(editing).stops.length) insertAfter = null;
 
@@ -72,9 +73,8 @@ function drawChoice() {
 
 function drawRoute(route) {
   setUnlessTyping("route-name", route.name);
-  setUnlessTyping("first", clock(route.first));
-  setUnlessTyping("last", clock(route.last));
   setUnlessTyping("every", route.every);
+  setUnlessTyping("buses", lineOf(editing).vehicles || "");
   byId("route-vehicle").replaceChildren(...network().garage.map(({ id, name }) =>
     Object.assign(document.createElement("option"), { value: id, textContent: name, selected: id === route.vehicle })));
   byId("route-colors").replaceChildren(...COLORS.map((color, i) => {
@@ -88,7 +88,10 @@ function drawRoute(route) {
     button.setAttribute("aria-pressed", button.value === route.shape);
   }
   byId("show-stops").textContent = count(route.stops.length, "stop");
-  byId("show-stops").setAttribute("aria-pressed", showingStops);
+  byId("show-stops").setAttribute("aria-pressed", showing === "stops");
+  byId("show-timetable").textContent = route.periods.length ? count(route.periods.length, "period") : `${clock(route.first)} to ${clock(route.last)}`;
+  byId("show-timetable").setAttribute("aria-pressed", showing === "timetable");
+  for (const field of document.querySelectorAll(".same-all-day")) field.hidden = route.periods.length > 0;
   byId("edit-hint").textContent = route.stops.length === 0 ? "Click the map to place the first stop."
     : route.stops.length === 1 ? "Click where the next stop should be. The route will follow the roads."
     : insertAfter !== null ? `The next stop you click will go after ${stopCalled(route.stops[insertAfter]).name}.`
@@ -119,7 +122,8 @@ function setUnlessTyping(id, value) {
 
 function drawCard() {
   if (isOpen("locations")) return hideCard();
-  if (showingStops) return drawStopList(routeCalled(editing));
+  if (showing === "stops") return drawStopList(routeCalled(editing));
+  if (showing === "timetable") return redraw(byId("card"), drawTimetable);
   if (!selectedStop) return hideCard();
   redraw(byId("card"), drawStop);
 }
@@ -158,6 +162,15 @@ function drawStop() {
   showCard("Stop", [name, list, buttons, hint], () => selectStop(null));
 }
 
+function drawTimetable() {
+  const route = routeCalled(editing);
+  showCard(badge(route), timetable(route, changeRoute), () => {
+    showing = null;
+    draw();
+  });
+  byId("card").classList.add("wide");
+}
+
 function drawStopList(route) {
   const list = document.createElement("ol");
   list.id = "stop-list";
@@ -171,7 +184,7 @@ function drawStopList(route) {
     return item;
   }));
   showCard(badge(route), route.stops.length ? [list] : [textSpan("No stops yet.")], () => {
-    showingStops = false;
+    showing = null;
     draw();
   });
 }
@@ -194,8 +207,8 @@ document.addEventListener("keydown", (event) => {
   }
 });
 byId("done").addEventListener("click", () => edit(null));
-byId("show-stops").addEventListener("click", () => {
-  showingStops = !showingStops;
+for (const [button, about] of [["show-stops", "stops"], ["show-timetable", "timetable"]]) byId(button).addEventListener("click", () => {
+  showing = showing === about ? null : about;
   selectedStop = null;
   if (isOpen("locations")) update({ drawer: null });
   else draw();
@@ -212,7 +225,7 @@ byId("new-route").addEventListener("click", () => run(async () => {
   const color = COLORS.reduce((best, next) => (uses(next) < uses(best) ? next : best));
   await change((copy) => copy.routes.push({
     id, name: String(name), color, vehicle: garage[0].id, shape: "there_and_back",
-    stops: [], detours: [], first: 360, last: 1380, every: 15,
+    stops: [], detours: [], periods: [], first: 360, last: 1380, every: 15,
   }));
   edit(id);
 }));
@@ -234,17 +247,16 @@ byId("route-vehicle").addEventListener("change", ({ target }) => {
 for (const button of document.querySelectorAll("#route-shape button")) {
   button.addEventListener("click", () => changeRoute((route) => { route.shape = button.value; }));
 }
-for (const id of ["first", "last"]) {
-  byId(id).addEventListener("change", () => {
-    const first = byId("first").value, last = byId("last").value;
-    if (!first || !last) return;
-    changeRoute((route) => {
-      route.first = minutesOf(first);
-      route.last = minutesOf(last);
-      if (route.last < route.first) route.last += 24 * 60;      // the last one leaves after midnight
-    });
-  });
-}
+byId("buses").addEventListener("change", ({ target }) => {
+  const { round_trip_min: minutes } = lineOf(editing);
+  const wanted = Math.round(Number(target.value));
+  if (!minutes || !(wanted >= 1)) {
+    target.value = lineOf(editing).vehicles || "";
+    return;
+  }
+  // The same sum as in transit/lines.py: share the buses out evenly round the route.
+  changeRoute((route) => { route.every = Math.min(240, Math.max(1, Math.ceil(minutes / wanted))); });
+});
 byId("every").addEventListener("change", ({ target }) => {
   const every = Math.min(240, Math.max(1, Math.round(Number(target.value)) || 15));
   target.value = every;

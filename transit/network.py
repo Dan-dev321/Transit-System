@@ -4,7 +4,6 @@ Stops belong to the network, not to a route. Each route is a list of stop ids, s
 number of routes can share a stop, and moving it moves it for all of them.
 """
 import re
-from collections import Counter
 from dataclasses import dataclass, field, replace
 
 from transit import settings, vehicles
@@ -41,6 +40,15 @@ class Detour:
 
 
 @dataclass
+class Period:
+    """Part of the day with its own service. Set either `buses` or `every`, not both."""
+    start: int                  # minutes after midnight
+    end: int
+    buses: int | None = None    # how many vehicles to use, sharing them out evenly
+    every: int | None = None    # minutes between departures
+
+
+@dataclass
 class Route:
     id: str
     name: str
@@ -52,6 +60,7 @@ class Route:
     first: int = 6 * 60         # first departure, in minutes after midnight
     last: int = 23 * 60         # last departure; after 24 * 60 is the next morning
     every: int = 15             # minutes between departures
+    periods: list[Period] = field(default_factory=list)     # if there are any, they replace the three above
 
     def pairs(self) -> list[tuple[str, str]]:
         """Each pair of neighbouring stops, including the last leg of a loop."""
@@ -72,9 +81,6 @@ class Network:
 
     def stop(self, stop_id: str) -> NetworkStop:
         return next(stop for stop in self.stops if stop.id == stop_id)
-
-    def routes_at(self, stop_id: str) -> list[Route]:
-        return [route for route in self.routes if stop_id in route.stops]
 
 
 # ---------------------------------------------------------------- changing a network
@@ -183,6 +189,24 @@ def find_mistakes(network: Network) -> list[str]:
             mistakes.append(f"{route.name} must have its last departure after its first.")
         if not 1 <= route.every <= 240:
             mistakes.append(f"{route.name} must run every 1 to 240 minutes.")
+        mistakes += _find_period_mistakes(route)
+    return mistakes
+
+
+def _find_period_mistakes(route: Route) -> list[str]:
+    mistakes, free_from = [], 0
+    for period in route.periods:
+        if not (0 <= period.start < period.end <= 30 * 60 and period.start < 24 * 60):
+            mistakes.append(f"{route.name} has a time period that ends before it starts.")
+        if period.start < free_from:
+            mistakes.append(f"{route.name} has time periods that overlap.")
+        free_from = period.end
+        if (period.buses is None) == (period.every is None):
+            mistakes.append(f"Each time period of {route.name} needs a number of buses, or how often they run.")
+        elif not 1 <= (period.buses or period.every) <= 240:
+            mistakes.append(f"{route.name} needs from 1 to 240 in each time period.")
+    if route.periods and route.periods[-1].end - route.periods[0].start > 24 * 60:
+        mistakes.append(f"The time periods of {route.name} add up to more than a day.")
     return mistakes
 
 
@@ -215,9 +239,3 @@ def _new_id(ids) -> str:
     """The next unused id: s1, s2, s3..."""
     numbers = [int(i[1:]) for i in ids if i[1:].isdigit()]
     return f"s{max(numbers, default=0) + 1}"
-
-
-def count_shared(network: Network) -> int:
-    """How many stops are used by more than one route."""
-    uses = Counter(stop_id for route in network.routes for stop_id in set(route.stops))
-    return sum(1 for count in uses.values() if count > 1)

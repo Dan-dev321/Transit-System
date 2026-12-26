@@ -91,6 +91,7 @@ SENSITIVITY = 0.06
 # Kilkenny's Leap card fares: transportforireland.ie/kilkenny-city-services
 FARE = 1.50
 STUDENT_FARE = 50               # percentage of the full fare
+PEAK_HOURS = {7, 8, 16, 17}     # when a higher fare can be charged
 RETIRED_FARE = 0                # they travel free in Ireland
 
 DRIVER_COST = 45                # for each hour a vehicle is on the road, with other staff
@@ -107,3 +108,9 @@ LONGEST_CHANGE_MIN = 5          # walking between two stops to change
 LONGEST_WAIT_MIN = 10           # on infrequent routes, people look up the time first
 MOST_VEHICLES = 3               # how many people are willing to use in one journey
 EASY_WALK_MIN = 5               # what counts as being close to a stop
+
+# ---------------------------------------------------------------- patience, in the live world
+
+MOST_FULL_VEHICLES = 2          # people give up after this many were too full for them
+MOST_PATIENCE_MIN = 90          # and after waiting this long
+BOARDING_SECONDS = 2.5          # for each person after the first few

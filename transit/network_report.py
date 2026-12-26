@@ -2,7 +2,7 @@
 from collections import defaultdict
 from dataclasses import asdict
 
-from transit.lines import Line, Pathfinders, make_timetable, trace
+from transit.lines import Line, Pathfinders, trace
 from transit.modes import MODES
 from transit.network import Network, real_stops
 from transit.road_paths import Piece
@@ -25,7 +25,7 @@ def describe_network(network: Network, pathfinders: Pathfinders, rules=make_rule
                 "pieces": _pieces_to_draw(pieces, pathfinders[line.mode.runs_on]),
                 "metres_out": round(sum(leg.metres for leg in line.out)),
                 "metres_back": round(sum(leg.metres for leg in line.back)),
-                **asdict(make_timetable(line, rules)),
+                **asdict(line.timetable),
             }
             for line, pieces, side in zip(lines, used, sides)
         ],
@@ -36,8 +36,11 @@ def describe_network(network: Network, pathfinders: Pathfinders, rules=make_rule
 
 def _describe_leg(leg, finder) -> dict:
     """The outward path between two stops, which can be dragged on the map."""
-    points = [point for path in leg.paths for piece in path.pieces for point in finder.points(piece)]
-    return {"start": leg.start, "end": leg.end, "points": _rounded(points)}
+    return {"start": leg.start, "end": leg.end, "points": leg_points(leg, finder)}
+
+
+def leg_points(leg, finder) -> list:
+    return _rounded([point for path in leg.paths for piece in path.pieces for point in finder.points(piece)])
 
 
 def _roads_used(line: Line, pathfinders: Pathfinders) -> list[tuple]:

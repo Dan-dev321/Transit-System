@@ -13,7 +13,7 @@ from transit.day_types import (
     DAY_TYPES, LEISURE_TRIPS, SHOPPING, STUDY, VISITING, WORK, DayType,
 )
 from transit.location import Location
-from transit.population import estimate_capacities, estimate_residents, total_capacity
+from transit.population import estimate_capacities, estimate_residents
 from transit.zones import Zone, distances_between, make_zones
 
 BALANCING_ROUNDS = 25
@@ -65,7 +65,8 @@ def count_people(location: Location, known_population: float | None = None,
     return People(residents, home_zones, zones, distances_between(zones, (location.lat, location.lon)))
 
 
-def work_out_demand(people: People, settings: Settings, day: DayType = DAY_TYPES["weekday"]) -> Demand:
+def work_out_demand(people: People, settings: Settings, day: DayType = DAY_TYPES["weekday"], travel: float = 1) -> Demand:
+    """`travel` is how much people go out compared with usual: 1.2 means a fifth more."""
     zones = people.zones
     residents = np.array([zone.residents for zone in zones])
     gateways = np.array([zone.gateway_weight for zone in zones])
@@ -104,7 +105,7 @@ def work_out_demand(people: People, settings: Settings, day: DayType = DAY_TYPES
         # circle doesn't put them off: they simply go where the most is.
         if places.any():
             trips += np.outer(gateway_shares * coming_in.get(purpose.id, 0), places / places.sum())
-        outings[purpose.id] = trips
+        outings[purpose.id] = trips * travel
 
     demand = Demand(people, day, outings, flows, [])
     demand.warnings = _find_problems(demand, attraction)

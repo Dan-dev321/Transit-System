@@ -8,10 +8,23 @@ This guide covers stops, routes and timetables. [Passengers](stage-3-passengers.
 2. Click the map to place stops. The route follows the quickest roads between them.
 3. Drag the route to send it another way. A dot marks where you dragged it; click the dot to undo that.
 4. Click the route to add a stop part way along, or click the first stop and choose **Finish as a loop**.
-5. Choose a vehicle, the times and how often it runs, then press **Done**.
+5. Choose a vehicle, and either how many buses to use or how often they run. Press **Done**.
 6. Click any stop on the route to rename it, remove it, or add another after it.
 
 Each location can have several networks, called plans on the page. Click the green sign to see them. **Copy** one to try a different version and keep the original.
+
+## Different times of day
+
+Press the button under **Times**, then **Change it through the day**. Each row is one part of the day:
+
+| From | To | Buses | Every |
+|---|---|---|---|
+| 06:00 | 10:00 | 3 | *22* |
+| 10:00 | 16:00 | 2 | *33* |
+
+Type in either **Buses** or **Every**, and the other is worked out. The one in italics follows from the other, so if you make the route longer, 3 buses stay 3 buses and run less often.
+
+`_make_spells` in `lines.py` does this. For 3 buses on a round trip of 65 minutes, one can leave every 65 ÷ 3 = 21.7 minutes. That is rounded **up** to 22, because rounding down would need a fourth bus.
 
 ## Shared stops
 
@@ -79,7 +92,6 @@ Stops, sharing, timetables and drawing already work with any mode. `test_a_new_m
 ## Things it doesn't do yet
 
 - Buses drive at 70% of the speed limit in normal traffic. That can be changed, but it is the same all day.
-- A route runs equally often all day.
 - It doesn't know about bus-only turns, low bridges or narrow streets.
 - The last departure is when the last bus leaves the first stop. It still finishes its round trip.
 

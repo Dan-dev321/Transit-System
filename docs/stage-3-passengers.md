@@ -69,7 +69,7 @@ This is the first part of the project that could be compared with real passenger
 
 I rebuilt both routes from their stops, used [the real fares](https://www.transportforireland.ie/kilkenny-city-services/), and adjusted two numbers, `TRANSIT_FEELS_MIN` and `SENSITIVITY`, until:
 
-- the model gave a similar number: about 1,260 boardings
+- the model gave a similar number: about 1,180 boardings
 - doubling the frequency gave about 37% more passengers, which seemed realistic
 
 With those numbers, doubling the fare loses about 30% of the passengers. That wasn't fitted to anything.
@@ -80,7 +80,7 @@ With those numbers, doubling the fare loses about 30% of the passengers. That wa
 
 ## Things it doesn't do yet
 
-- A bus that is too full gets a warning, but everyone still fits on. The live world will leave people behind.
+- This is a forecast of an average day, where everyone fits on. The [live world](stage-3-live-world.md) uses it to decide who turns up, and does leave people behind.
 - Each trip is chosen on its own. Somebody whose last bus home is too early may still take the bus in the morning.
 - Buses always turn up on time, and traffic is the same all day.
 - Everyone in a 250 m square starts from the same point, though the **Walking** map uses each neighbourhood's own position.

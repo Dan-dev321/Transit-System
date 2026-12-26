@@ -8,7 +8,7 @@ from pathlib import Path
 
 from transit.coming_and_going import MOST_PERCENT, Settings
 from transit.location import Location, Neighbourhood, Place, Road, Scenery, Stop
-from transit.network import Detour, Network, NetworkStop, Route
+from transit.network import Detour, Network, NetworkStop, Period, Route
 from transit.settings import BY_ID
 from transit.vehicles import VehicleType, usual_garage
 
@@ -46,6 +46,7 @@ def delete_location(location_id: str, folder: Path = LOCATIONS_FOLDER) -> None:
     location_file(location_id, folder).unlink()
     _settings_file(location_id, folder).unlink(missing_ok=True)
     shutil.rmtree(_networks_folder(location_id, folder), ignore_errors=True)
+    shutil.rmtree(folder / "worlds" / location_id, ignore_errors=True)
 
 
 def location_file(location_id: str, folder: Path = LOCATIONS_FOLDER) -> Path:
@@ -130,6 +131,13 @@ def load_network(location_id: str, network_id: str, folder: Path = LOCATIONS_FOL
 
 def delete_network(location_id: str, network_id: str, folder: Path = LOCATIONS_FOLDER) -> None:
     _network_file(location_id, network_id, folder).unlink()
+    delete_world(location_id, network_id, folder)
+
+
+def last_changed(location_id: str, network_id: str, folder: Path = LOCATIONS_FOLDER) -> tuple:
+    """This is different whenever something that affects the live world has been saved."""
+    files = [location_file(location_id, folder), _network_file(location_id, network_id, folder), _settings_file(location_id, folder)]
+    return tuple(path.stat().st_mtime_ns if path.exists() else 0 for path in files)
 
 
 def read_network(data: dict) -> Network:
@@ -138,7 +146,8 @@ def read_network(data: dict) -> Network:
     for route in data["routes"]:
         # Older files said which kind of transport a route used. Its vehicle now says that.
         kept = {name: value for name, value in route.items() if name != "mode"}
-        routes.append(Route(**{**kept, "detours": [Detour(**detour) for detour in route.get("detours", [])]}))
+        routes.append(Route(**{**kept, "detours": [Detour(**detour) for detour in route.get("detours", [])],
+                               "periods": [Period(**period) for period in route.get("periods", [])]}))
     garage = [VehicleType(**vehicle) for vehicle in data["garage"]] if "garage" in data else usual_garage()
     return Network(data["name"], [NetworkStop(**stop) for stop in data["stops"]], routes, garage,
                    dict(data.get("settings", {})))
@@ -159,6 +168,27 @@ def _network_file(location_id: str, network_id: str, folder: Path) -> Path:
     if network_id not in list_ids(networks):
         raise KeyError(network_id)
     return networks / f"{network_id}.json"
+
+
+# ---------------------------------------------------------------- live worlds
+
+def save_world(location_id: str, network_id: str, data: dict, folder: Path = LOCATIONS_FOLDER) -> None:
+    path = _world_file(location_id, network_id, folder)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps(data), encoding="utf-8")
+
+
+def load_world(location_id: str, network_id: str, folder: Path = LOCATIONS_FOLDER) -> dict | None:
+    path = _world_file(location_id, network_id, folder)
+    return json.loads(path.read_text(encoding="utf-8")) if path.exists() else None
+
+
+def delete_world(location_id: str, network_id: str, folder: Path = LOCATIONS_FOLDER) -> None:
+    _world_file(location_id, network_id, folder).unlink(missing_ok=True)
+
+
+def _world_file(location_id: str, network_id: str, folder: Path) -> Path:
+    return folder / "worlds" / location_id / f"{network_id}.json"
 
 
 # ---------------------------------------------------------------- file names

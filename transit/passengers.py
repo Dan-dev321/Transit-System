@@ -8,8 +8,8 @@ from transit import assumptions as guess
 from transit.choices import share_using_transit
 from transit.demand import Demand
 from transit.geometry import to_metres
-from transit.journeys import Journeys, door_to_door, make_services, walk_to_stops
-from transit.lines import Line, make_timetable
+from transit.journeys import DoorToDoor, Journeys, door_to_door, make_services, walk_to_stops
+from transit.lines import Line
 from transit.location import Location
 from transit.network import Network
 from transit.settings import make_rules
@@ -31,6 +31,7 @@ class Passengers:
     could_switch: float                             # not counting people who drive through a gateway
     riders_by_hour: np.ndarray
     riders_by_purpose: dict[str, float]
+    fixed_cost: float                               # to run for one day, on top of each route's own
     income: float                                   # from fares, in one day
     riders_from: np.ndarray                         # for each zone, whichever way they are going
     trips_from: np.ndarray
@@ -51,70 +52,105 @@ class Passengers:
 
 def departures_in_hour(line: Line, hour: int) -> int:
     """How many times a route sets off between, for example, 08:00 and 09:00."""
-    route = line.route
-    times = range(route.first, route.last + 1, route.every)
     # A departure at 24:30 is half past midnight, which counts as hour 0.
-    return sum(1 for minute in times if minute // 60 % 24 == hour)
+    return sum(1 for minute in line.timetable.times if minute // 60 % 24 == hour)
+
+
+class Forecast:
+    """Who would like to use a network, for any hour of the day.
+
+    count_passengers adds up a whole day of this. The live world (world.py) uses it to decide
+    how many people turn up at each stop.
+    """
+
+    def __init__(self, demand: Demand, network: Network, lines: list[Line], location: Location, rules=make_rules()):
+        self.demand, self.lines, self.rules = demand, lines, rules
+        zones, centre = demand.people.zones, (location.lat, location.lon)
+        number = {stop.id: i for i, stop in enumerate(network.stops)}
+        self.positions = np.array([to_metres(stop.point, centre) for stop in network.stops]).reshape(-1, 2)
+        self.services = make_services(lines, number)
+        self.access = walk_to_stops(zones, self.positions, centre, rules.longest_walk)
+        self.winnable, self.driving = _who_could_switch(zones, rules.can_drive / 100)
+        # Fares can be different at busy times.
+        self.fares = {is_peak: {purpose.id: _who_pays(purpose, rules, is_peak) for purpose in demand.day.purposes}
+                      for is_peak in (False, True)}
+
+    def choices(self, hour: int) -> "Choices | None":
+        """How people would travel in this hour, or None if nothing sets off."""
+        departures = [departures_in_hour(self.lines[service.line], hour) for service in self.services]
+        if not any(departures):
+            return None
+        journeys = Journeys(self.services, departures, self.positions, self.rules)
+        best = door_to_door(self.access, journeys.time, self.rules.walking_feels)
+        # The share who travel depends on the fare, so work it out for each different one.
+        share_at = {fare: share_using_transit(best.time, self.demand.people.distances, self.driving, fare, self.rules) * self.winnable
+                    for fare in {fare for payers in self.fares[hour in guess.PEAK_HOURS].values() for fare in payers}}
+        return Choices(departures, journeys, best, share_at)
+
+    def travellers(self, hour: int, choices: "Choices"):
+        """Yield (purpose, fare, people), where people[i, j] travel from zone i to zone j."""
+        for purpose in self.demand.day.purposes:
+            if not purpose.leaving[hour] and not purpose.returning[hour]:
+                continue                        # nobody travels for this now
+            trips = self.demand.outings[purpose.id]
+            travelling = trips * purpose.leaving[hour] + trips.T * purpose.returning[hour]
+            for fare, part in self.fares[hour in guess.PEAK_HOURS][purpose.id].items():
+                yield purpose, fare, travelling * part * choices.share_at[fare]
+
+    def between_stops(self, people: np.ndarray, choices: "Choices") -> np.ndarray:
+        """Turn people travelling between zones into people travelling between stops."""
+        stops = np.zeros((len(self.positions), len(self.positions)))
+        np.add.at(stops, (choices.best.first_stop, choices.best.last_stop), people)
+        return stops
+
+
+@dataclass
+class Choices:
+    """How people would travel while each route runs a certain number of times an hour."""
+    departures: list[int]                   # for each service
+    journeys: Journeys
+    best: DoorToDoor
+    share_at: dict[float, np.ndarray]       # fare -> share of people who travel, for each pair of zones
 
 
 def count_passengers(demand: Demand, network: Network, lines: list[Line], location: Location,
                      rules=make_rules()) -> Passengers:
-    people = demand.people
-    zones, centre = people.zones, (location.lat, location.lon)
-    number = {stop.id: i for i, stop in enumerate(network.stops)}
-    positions = np.array([to_metres(stop.point, centre) for stop in network.stops]).reshape(-1, 2)
-    services = make_services(lines, number)
-    access = walk_to_stops(zones, positions, centre, rules.longest_walk)
-    winnable, driving = _who_could_switch(zones, rules.can_drive / 100)
-
-    everything = sum(demand.outings.values())
+    zones = demand.people.zones
+    forecast = Forecast(demand, network, lines, location, rules)
+    winnable, everything = forecast.winnable, sum(demand.outings.values())
     result = Passengers(
         trips=float(2 * everything.sum()), could_switch=float((everything * (winnable + winnable.T)).sum()),
         riders_by_hour=np.zeros(24), riders_by_purpose={purpose.id: 0.0 for purpose in demand.day.purposes}, income=0.0,
+        fixed_cost=fixed_cost(network, rules),
         riders_from=np.zeros(len(zones)), trips_from=everything.sum(axis=1) + everything.sum(axis=0),
         average_walk_min=0, average_wait_min=0, average_ride_min=0, vehicles_each=0,
         lines=[LineUse(cost=running_cost(line, rules)) for line in lines],
         stop_boardings=np.zeros(len(network.stops)),
         leg_loads=[([0.0] * len(line.out), [0.0] * len(line.back)) for line in lines],
-        walk_from_homes=_nearest_walk(location.neighbourhoods, positions, centre),
+        walk_from_homes=_nearest_walk(location.neighbourhoods, forecast.positions, (location.lat, location.lon)),
     )
-    if not services:
-        return result
 
     walking = waiting = riding = 0.0
-    fares = {purpose.id: _who_pays(purpose, rules) for purpose in demand.day.purposes}
     # Many hours have the same timetable, so each different one is only worked out once.
-    for departures, hours in _hours_by_timetable(lines).items():
-        if not any(departures):
+    for hours in _hours_by_timetable(lines).values():
+        choices = forecast.choices(hours[0])
+        if not choices:
             continue
-        per_service = [departures[service.line] for service in services]
-        journeys = Journeys(services, per_service, positions, rules)
-        best = door_to_door(access, journeys.time, rules.walking_feels)
-        # The share who travel depends on the fare, so work it out for each different one.
-        share_at = {fare: share_using_transit(best.time, people.distances, driving, fare, rules) * winnable
-                    for fare in {fare for payers in fares.values() for fare in payers}}
-
         for hour in hours:
-            riders = np.zeros_like(best.time)
-            for purpose in demand.day.purposes:
-                trips = demand.outings[purpose.id]
-                travelling = trips * purpose.leaving[hour] + trips.T * purpose.returning[hour]
-                for fare, part in fares[purpose.id].items():
-                    chosen = travelling * part * share_at[fare]
-                    count = float(chosen.sum())
-                    result.riders_by_purpose[purpose.id] += count
-                    result.income += count * fare
-                    riders += chosen
+            riders = np.zeros((len(zones), len(zones)))
+            for purpose, fare, chosen in forecast.travellers(hour, choices):
+                count = float(chosen.sum())
+                result.riders_by_purpose[purpose.id] += count
+                result.income += count * fare
+                riders += chosen
             result.riders_by_hour[hour] = riders.sum()
             result.riders_from += (riders.sum(axis=1) + riders.sum(axis=0)) / 2
-            walking += (riders * np.where(riders > 0, best.walking_min, 0)).sum()
+            walking += (riders * np.where(riders > 0, choices.best.walking_min, 0)).sum()
 
-            between_stops = np.zeros((len(positions), len(positions)))
-            np.add.at(between_stops, (best.first_stop, best.last_stop), riders)
-            loads = journeys.load(between_stops, len(lines))
+            loads = choices.journeys.load(forecast.between_stops(riders, choices), len(lines))
             waiting, riding = waiting + loads.waiting_min, riding + loads.riding_min
             result.stop_boardings += loads.boarding
-            _record_loads(result, services, per_service, loads, hour)
+            _record_loads(result, forecast.services, choices.departures, loads, hour)
 
     if result.riders > 0:
         result.average_walk_min = float(walking / result.riders)
@@ -127,23 +163,29 @@ def count_passengers(demand: Demand, network: Network, lines: list[Line], locati
     return result
 
 
+def fixed_cost(network: Network, rules) -> float:
+    """What one day costs however many buses run."""
+    return rules.overheads + rules.stop_cost * len(network.stops)
+
+
 def running_cost(line: Line, rules=make_rules()) -> float:
     """What one day costs: drivers, distance, and having the vehicles at all."""
-    timetable, vehicle = make_timetable(line, rules), line.vehicle
+    timetable, vehicle = line.timetable, line.vehicle
     hours = timetable.departures * timetable.round_trip_min / 60
     per_km = vehicle.litres_per_100km / 100 * rules.fuel_price + vehicle.repairs_per_km
     return hours * rules.driver_cost + timetable.km_per_day * per_km + timetable.vehicles * vehicle.cost_per_day
 
 
-def _who_pays(purpose, rules) -> dict[float, float]:
+def _who_pays(purpose, rules, is_peak: bool = False) -> dict[float, float]:
     """The different fares people pay when travelling for a purpose, and the share who pay each."""
+    full = rules.fare * (rules.peak_fare / 100 if is_peak else 1)
     discounts = {guess.STUDENT: rules.student_fare, guess.RETIRED: rules.retired_fare}
     making = {group: guess.GROUP_SHARES[group] * rate for group, rate in purpose.outings.items()}
     if not making:
-        return {rules.fare: 1.0}            # visitors from outside pay the full fare
+        return {full: 1.0}            # visitors from outside pay the full fare
     payers = defaultdict(float)
     for group, outings in making.items():
-        payers[rules.fare * discounts.get(group, 100) / 100] += outings / sum(making.values())
+        payers[full * discounts.get(group, 100) / 100] += outings / sum(making.values())
     return dict(payers)
 
 
@@ -163,7 +205,7 @@ def _who_could_switch(zones: list, can_drive: float) -> tuple[np.ndarray, np.nda
 def _hours_by_timetable(lines: list[Line]) -> dict[tuple, list[int]]:
     hours = defaultdict(list)
     for hour in range(24):
-        hours[tuple(departures_in_hour(line, hour) for line in lines)].append(hour)
+        hours[(hour in guess.PEAK_HOURS, *(departures_in_hour(line, hour) for line in lines))].append(hour)
     return hours
 
 

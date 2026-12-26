@@ -10,7 +10,8 @@ The project is being built in stages:
    - **Stops, routes and timetables** (done): draw them on the map
    - **Passengers** (done): who uses the network, and who is left out
    - **Watch, Edit, Settings and the Garage** (done): look without changing anything, or edit without the figures
-   - Live world: buses and passengers moving, day after day, while you make changes
+   - **Live world** (done): buses and passengers moving, day after day, while you make changes
+   - 3D buses and buildings
 4. Sandbox mode: compare plans side by side
 5. Game mode: a budget that runs on from day to day, and goals
 
@@ -37,7 +38,7 @@ Your browser opens with a world map. Search for a place or click the map, choose
 | `data/locations/` | One JSON file for each saved location, with its networks and settings in folders beside it |
 | `tests/` | Run with `pip install -r requirements-dev.txt`, then `python -m pytest` |
 | `tools/` | Scripts you run by hand |
-| `docs/` | [How stage 1 works](docs/stage-1-location-data.md), [how stage 2 works](docs/stage-2-demand.md), how stage 3 works ([routes](docs/stage-3-network.md), [passengers](docs/stage-3-passengers.md), [settings and screens](docs/stage-3-settings.md)), and [using live OpenStreetMap data](docs/openstreetmap.md) |
+| `docs/` | [How stage 1 works](docs/stage-1-location-data.md), [how stage 2 works](docs/stage-2-demand.md), how stage 3 works ([routes](docs/stage-3-network.md), [passengers](docs/stage-3-passengers.md), [settings and screens](docs/stage-3-settings.md), [the live world](docs/stage-3-live-world.md)), and [using live OpenStreetMap data](docs/openstreetmap.md) |
 
 ## Credits
 

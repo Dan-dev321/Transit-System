@@ -21,6 +21,7 @@ const listeners = [];
 
 export const isEditing = () => state.mode === "edit";
 export const isOpen = (drawer) => state.drawer === drawer;
+export const isNetworkShown = () => state.hasLocation && !state.isOutdated && !state.choosing && !(state.drawer in VIEW_FOR);
 
 // Call action(state, before) whenever something about the screen changes.
 export const onScreenChange = (action) => listeners.push(action);
@@ -40,6 +41,7 @@ function draw() {
   document.body.dataset.mode = mode;
   document.body.dataset.rightDrawer = RIGHT_DRAWERS.includes(drawer);
   byId("modes").hidden = byId("tools").hidden = !ready;
+  byId("clock-bar").hidden = !ready;
   byId("watch-bar").hidden = !ready || mode !== "watch";
   byId("edit-bar").hidden = !ready || mode !== "edit";
   byId("plans").hidden = !ready;

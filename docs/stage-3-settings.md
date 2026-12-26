@@ -6,8 +6,8 @@ Press **Settings**. There are three pages.
 
 | Page | What's on it |
 |---|---|
-| Custom | Ticket price, fuel, traffic, how willing people are to use buses, and visitors |
-| Advanced | Reduced fares, driver costs, and how people feel about walking, waiting and changing |
+| Custom | The few you will change most, such as the ticket price and traffic |
+| Advanced | Everything, in dropdowns: prices, costs, willingness, demand, driving, patience and visuals |
 | Garage | The vehicles routes can use: seats, speed, fuel and costs |
 
 Anything you change is marked in yellow, with a **Reset** beside it.
@@ -34,6 +34,10 @@ The garage belongs to a plan too.
 
 The page builds itself from the list in `settings.py`. To add a setting, add it there and use it: the page doesn't need changing.
 
+### Visuals and speed
+
+The last dropdown is about drawing, not the simulation. If the map feels slow, choose **Balanced** or **Fastest**. On a high-resolution screen, reducing the sharpness helps most, because it cuts the number of pixels to a quarter. These choices live in `visuals.js` and are kept in your browser. They never change the results.
+
 ### Be careful with the advanced page
 
 The settings marked `fitted=True` were matched to Kilkenny's real buses. If you change one, a warning appears, because the passenger numbers no longer have anything real behind them.
@@ -47,8 +51,10 @@ The settings marked `fitted=True` were matched to Kilkenny's real buses. If you 
 | `screen.js` | Which mode, drawer and map view are showing |
 | `plan.js` | The open network, and every change to it |
 | `watch.js` | Watch mode |
-| `editor.js` | Edit mode |
+| `editor.js`, `timetable.js` | Edit mode, and the card for a route's times |
+| `live.js`, `live-map.js` | The [live world](stage-3-live-world.md): its clock, and drawing what moves |
 | `results.js`, `settings.js`, `garage.js`, `demand.js`, `buildings.js` | One drawer each |
+| `visuals.js` | How much is drawn |
 | `locations.js`, `plan-list.js` | The drawer under the green sign |
 | `network-map.js`, `results-map.js`, `demand-map.js`, `map.js` | Drawing on the map |
 
@@ -58,16 +64,6 @@ Two ideas keep these apart:
 2. **Announcing changes.** `plan.js` doesn't know who shows the network. It calls everyone who asked to be told, using `onPlanChange`. A new part of the page can listen without changing `plan.js`.
 
 Watch mode is safe because dragging is switched off in one place: `canDrag` in `main.js`.
-
-## What comes next: a live world
-
-The next part doesn't replay a finished day. It keeps a world with a clock that carries on from Monday to Tuesday and beyond:
-
-- **A state**: the day and time, where each bus is, who is on it, who is waiting, and the money so far.
-- **A step**: move everything forward by a few seconds.
-- **Changes arrive between steps.** If you edit a route, buses already out finish their journey, and the new version starts from the next departure.
-
-Sandbox mode and game mode can then share it. A game adds a budget and goals to the same world.
 
 ## Check your understanding
 

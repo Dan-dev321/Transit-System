@@ -3,8 +3,9 @@
 import * as api from "./api.js";
 import { network, onPlanChange, plan } from "./plan.js";
 import * as drawing from "./results-map.js";
+import * as live from "./live.js";
 import { isOpen, onScreenChange } from "./screen.js";
-import { badge, byId, euros, figures, roughly, showStatus, textSpan } from "./ui.js";
+import { badge, byId, count, euros, figures, roughly, showStatus, textSpan } from "./ui.js";
 
 let latest = 0;             // counts requests, so that a slow old answer is ignored
 let working = false;
@@ -49,10 +50,11 @@ function draw() {
   const { riders, share, cost, income, cost_each, vehicles_each } = results;
   const profit = income - cost;
   byId("riders").textContent = roughly(riders);
-  byId("riders-share").textContent = `journeys on a typical weekday, ${share}% of the trips that could switch`;
+  byId("riders-share").textContent = `journeys, ${share}% of the trips that could switch`;
   fill("money-figures", [
     ["Fares", euros(income)],
     ["Running costs", euros(cost)],
+    ...(results.fixed_cost ? [["Of which stops and offices", euros(results.fixed_cost)]] : []),
     [profit < 0 ? "Loss" : "Profit", euros(Math.abs(profit))],
     ...(cost_each === null ? [] : [["Cost for each journey", euros(cost_each, 2)]]),
   ]);
@@ -74,6 +76,32 @@ function draw() {
   drawRoutes();
   drawHours();
 }
+
+// The real days come from the live world. Everything else in the drawer is a forecast.
+function drawDays() {
+  const today = live.getToday();
+  if (!today || !isOpen("results")) return;
+  const days = [...live.getDays(), today];
+  byId("days-table").tBodies[0].replaceChildren(...days.map((day) => {
+    const row = document.createElement("tr");
+    const cells = [day === today ? "Today" : day.day, day.journeys.toLocaleString(), euros(day.income), euros(day.cost), day.turned_away.toLocaleString()];
+    for (const text of cells) row.insertCell().append(String(text));
+    return row;
+  }));
+  byId("today-notes").textContent = [
+    today.wait_min === null ? "" : `People have waited ${today.wait_min} minutes on average today.`,
+    today.gave_up ? `${count(today.gave_up, "person").replace("persons", "people")} gave up.` : "",
+    today.cancelled ? `${count(today.cancelled, "departure")} didn't run, because no vehicle was back in time.` : "",
+  ].join(" ");
+}
+live.onTick(drawDays);
+
+let isSure = false;
+byId("start-again").addEventListener("click", () => {
+  if (isSure) live.startAgain();
+  isSure = !isSure;
+  byId("start-again").textContent = isSure ? "This clears every day so far. Press again to do it" : "Start again from day 1";
+});
 
 const minutes = (value) => `${Math.round(value)} min`;
 const fill = (id, rows) => byId(id).replaceChildren(...figures(rows).children);

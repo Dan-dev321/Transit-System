@@ -1,5 +1,4 @@
 """Estimate how many people each neighbourhood houses and each place can hold."""
-from collections import defaultdict
 from dataclasses import dataclass, field
 
 from transit import assumptions as guess
@@ -102,11 +101,3 @@ def _floor_areas(places: list[Place]) -> list[tuple[Place, float]]:
 
 def _usual_floor(place: Place) -> float:
     return guess.USUAL_FLOOR_BY_TAG_M2.get(place.tag) or guess.USUAL_FLOOR_M2.get(place.category, 0)
-
-
-def total_capacity(capacities: list[Capacity]) -> dict[str, float]:
-    totals = defaultdict(float)
-    for capacity in capacities:
-        for purpose, amount in capacity.amounts.items():
-            totals[purpose] += amount
-    return totals

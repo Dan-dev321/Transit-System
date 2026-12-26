@@ -90,13 +90,13 @@ class Journeys:
                     self.calls_at[stop].append((s, call))
 
         apart = np.linalg.norm(positions[:, None] - positions[None, :], axis=2) / METRES_PER_MIN
-        self.change_walk = np.where(apart <= guess.LONGEST_CHANGE_MIN, apart * rules.walking_feels, np.inf)
+        self.change_walk = np.where(apart <= rules.longest_change, apart * rules.walking_feels, np.inf)
 
         # Work backwards. With no more vehicles, people must already be where they are
         # going. With one more, they can catch anything that leads to such a stop, and so on.
         time = np.full((self.count, self.count), np.inf)
         self.strategies = []
-        for _ in range(guess.MOST_VEHICLES):
+        for _ in range(int(rules.most_vehicles)):
             self.strategies.append(self._add_vehicle(time))
             time = self.strategies[-1].time
 
@@ -141,7 +141,8 @@ class Journeys:
         for stop, calls in self.calls_at.items():
             options = np.array([on_vehicle[s][call] for s, call in calls]) + self.rules.boarding_feels
             per_minute = np.array([self.departures[s] / 60 for s, _ in calls])
-            time[stop], shares[stop], wait_min[stop] = _choose_routes(options, per_minute, self.rules.waiting_feels)
+            time[stop], shares[stop], wait_min[stop] = _choose_routes(
+                options, per_minute, self.rules.waiting_feels, self.rules.longest_wait)
         return Strategy(time, shares, wait_min, gets_off, walks_to)
 
     def load(self, people: np.ndarray, lines: int) -> Loads:
@@ -170,7 +171,6 @@ class Journeys:
                     for call, stop in enumerate(service.stops):
                         leaving = np.where(strategy.gets_off[s][call], on_board, 0)
                         loads.getting_off[stop] += leaving.sum()
-                        arrived = leaving[stop]
                         leaving = leaving.copy()
                         leaving[stop] = 0           # these people have finished
                         people[strategy.walks_to[stop], everywhere] += leaving
@@ -180,11 +180,13 @@ class Journeys:
                         if service.after(call) is not None:
                             loads.on_board[s][call] += on_board.sum()
                             loads.riding_min += on_board.sum() * service.ride_min[call]
+            np.fill_diagonal(people, 0)         # these people walked to where they were going
         return loads
 
 
 def _choose_routes(options: np.ndarray, per_minute: np.ndarray,
-                   waiting_feels: float = guess.WAITING_FEELS) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+                   waiting_feels: float = guess.WAITING_FEELS,
+                   longest_wait: float = guess.LONGEST_WAIT_MIN) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
     """Decide which routes are worth taking at one stop, for each destination.
 
     options[route, destination] is how long the journey feels once on board. Start with
@@ -196,7 +198,7 @@ def _choose_routes(options: np.ndarray, per_minute: np.ndarray,
     """
     order = np.argsort(options, axis=0)
     columns = np.arange(options.shape[1])
-    longest = guess.LONGEST_WAIT_MIN * waiting_feels
+    longest = longest_wait * waiting_feels
     best = np.full(options.shape[1], np.inf)
     total_rate, weighted = np.zeros(options.shape[1]), np.zeros(options.shape[1])
     taken = np.zeros(options.shape, dtype=bool)
@@ -213,7 +215,7 @@ def _choose_routes(options: np.ndarray, per_minute: np.ndarray,
     rates = taken * per_minute[:, None]
     total = rates.sum(axis=0)
     shares = np.divide(rates, total, out=np.zeros_like(rates), where=total > 0)
-    wait_min = np.where(total > 0, np.minimum(0.5 / np.where(total > 0, total, 1), guess.LONGEST_WAIT_MIN), 0)
+    wait_min = np.where(total > 0, np.minimum(0.5 / np.where(total > 0, total, 1), longest_wait), 0)
     return best, shares, wait_min
 
 

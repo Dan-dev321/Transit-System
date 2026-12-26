@@ -8,12 +8,14 @@ import * as demand from "./demand.js";
 import { drawGarage } from "./garage.js";
 import { change, network, onPlanChange, plan, reload, run } from "./plan.js";
 import { isOpen, onScreenChange } from "./screen.js";
+import { visualRows } from "./visuals.js";
 import { byId, euros, inputBox, redraw, showStatus, smallButton, textSpan } from "./ui.js";
 
 let adjustable = [];        // every setting the server knows about
 let placeChanges = null;    // the numbers changed for this location: id -> value
 let locationName = "";
 let page = "custom";        // or "advanced" or "garage"
+const opened = new Set();   // the dropdowns that are open on the Advanced page
 
 export const setAdjustable = (settings) => { adjustable = settings; };
 
@@ -31,7 +33,7 @@ async function show() {
       if (locationId !== plan.locationId) return;
       placeChanges = changed;
     }
-    if (page === "custom") await demand.load();         // its sliders are on this page
+    if (page !== "garage") await demand.load();         // its sliders are on these pages
   } catch (error) {
     showStatus(error.message, "warning");
     return;
@@ -46,29 +48,83 @@ function draw() {
   }
   byId("garage").hidden = page !== "garage";
   byId("settings-lists").hidden = page === "garage";
-  byId("flows-block").hidden = page !== "custom";
   byId("fitted-warning").hidden = page === "garage" || !adjustable.some(({ id, fitted }) => fitted && id in placeChanges);
   if (page === "garage") return drawGarage();
 
-  byId("plan-settings-title").textContent = `Only for ${network().name}`;
-  byId("place-settings-title").textContent = `For every plan in ${locationName}`;
-  fill("plan", network().settings);
-  fill("place", placeChanges);
+  const list = byId("settings-rows"), flows = byId("flows-block");
+  redraw(list, () => {
+    if (page === "custom") {
+      list.replaceChildren(...drawCustom());
+      list.after(flows);
+    } else {
+      list.after(flows);                    // keep it out of the way while the rest is replaced
+      list.replaceChildren(...drawAdvanced());
+      list.querySelector("[data-flows]").prepend(flows);
+    }
+  });
 }
 
-function fill(belongsTo, changes) {
-  const shown = adjustable.filter((setting) => setting.belongs_to === belongsTo && setting.advanced === (page === "advanced"));
-  const list = byId(`${belongsTo}-settings`);
-  redraw(list, () => list.replaceChildren(...shown.map((setting) => row(setting, changes))));
+const changesTo = ({ belongs_to }) => (belongs_to === "plan" ? network().settings : placeChanges);
+const title = (text) => Object.assign(document.createElement("h2"), { textContent: text });
+
+function drawCustom() {
+  const rows = (belongsTo) => adjustable.filter((setting) => setting.belongs_to === belongsTo && !setting.advanced).map((setting) => row(setting));
+  return [title(`Only for ${network().name}`), ...rows("plan"), title(`For every plan in ${locationName}`), ...rows("place")];
+}
+
+// A dropdown for each group, with everything in it.
+function drawAdvanced() {
+  const groups = [...new Set(adjustable.map(({ group }) => group))];
+  return [
+    ...groups.map((group) => {
+      const settings = adjustable.filter((setting) => setting.group === group);
+      const changed = settings.filter((setting) => setting.id in changesTo(setting));
+      const content = settings.map((setting) => row(setting));
+      if (group === "Running costs") {
+        content.push(smallButton("Costs of each vehicle", () => {
+          page = "garage";
+          show();
+        }));
+      }
+      if (changed.length > 1) content.push(resetAll(changed));
+      const box = dropdown(group, changed.length ? `${changed.length} changed` : "", content);
+      if (group === "How many people travel") box.lastChild.dataset.flows = "";
+      return box;
+    }),
+    dropdown("Visuals and speed", "", visualRows(draw)),
+  ];
+}
+
+function dropdown(name, note, content) {
+  const box = document.createElement("details");
+  box.className = "group";
+  box.open = opened.has(name);
+  box.addEventListener("toggle", () => { if (box.open) opened.add(name); else opened.delete(name); });
+  const summary = document.createElement("summary");
+  summary.append(textSpan(name), textSpan(note));
+  const inside = document.createElement("div");
+  inside.append(...content);
+  box.append(summary, inside);
+  return box;
+}
+
+function resetAll(changed) {
+  return smallButton(`Reset all ${changed.length}`, () => {
+    for (const belongsTo of ["plan", "place"]) {
+      const usual = Object.fromEntries(changed.filter((setting) => setting.belongs_to === belongsTo).map((setting) => [setting.id, setting.default]));
+      if (Object.keys(usual).length) savers[belongsTo](usual);
+    }
+  });
 }
 
 const savers = { plan: changePlan, place: changePlace };
 
-function row(setting, changes) {
+function row(setting) {
+  const changes = changesTo(setting);
   const { id, label, hint, unit, belongs_to, choices, least, most, step } = setting;
   const value = changes[id] ?? setting.default;
   const shown = (amount) => (unit.startsWith("€") && step < 1 ? amount.toFixed(2) : amount);
-  const set = (wanted) => savers[belongs_to](id, wanted);
+  const set = (wanted) => savers[belongs_to]({ [id]: wanted });
   const box = document.createElement("div");
   box.className = "setting";
   const name = Object.assign(document.createElement(choices.length ? "span" : "label"), { textContent: label, className: "label", id: `label-${id}` });
@@ -106,18 +162,20 @@ function row(setting, changes) {
     note.append(`Changed. The usual value is ${usual}. `, reset);
     box.append(note);
   }
-  if (hint) box.append(Object.assign(document.createElement("p"), { className: "hint", textContent: hint }));
+  // On the Custom page, the headings already say this.
+  const whose = page === "advanced" ? (belongs_to === "plan" ? `Only for ${network().name}.` : `For every plan in ${locationName}.`) : "";
+  if (hint || whose) box.append(Object.assign(document.createElement("p"), { className: "hint", textContent: `${hint} ${whose}`.trim() }));
   return box;
 }
 
-function changePlan(id, value) {
-  run(() => change((copy) => { copy.settings[id] = value; }));      // the server removes it if it is the usual value
+function changePlan(values) {
+  run(() => change((copy) => Object.assign(copy.settings, values)));      // the server removes any that are the usual value
 }
 
-function changePlace(id, value) {
+function changePlace(values) {
   run(async () => {
     const { locationId } = plan;
-    const { changed } = await api.changePlaceSettings(locationId, { changed: { ...placeChanges, [id]: value } });
+    const { changed } = await api.changePlaceSettings(locationId, { changed: { ...placeChanges, ...values } });
     if (locationId !== plan.locationId) return;
     placeChanges = changed;
     demand.forget();            // the number of people may be different now

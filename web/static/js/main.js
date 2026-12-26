@@ -3,6 +3,7 @@
 import * as api from "./api.js";
 import { addDemandLayers } from "./demand-map.js";
 import * as editor from "./editor.js";
+import { addLiveLayer, vehicleAt } from "./live-map.js";
 import * as locations from "./locations.js";
 import * as map from "./map.js";
 import { addNetworkLayers, clearNetwork, drawNetwork, onNetworkPointer } from "./network-map.js";
@@ -12,6 +13,7 @@ import { addResultLayers } from "./results-map.js";
 import { isEditing, onScreenChange } from "./screen.js";
 import { setAdjustable } from "./settings.js";
 import { byId, showStatus } from "./ui.js";
+import { apply as applyVisuals } from "./visuals.js";
 import * as watch from "./watch.js";
 
 // ---------------------------------------------------------------- the network on the map
@@ -33,10 +35,11 @@ watch.onEditRoute(editor.edit);
 
 onNetworkPointer({
   canDrag: isEditing,       // in Watch mode, nothing can be moved
-  click(what, point) {
+  isVehicle: (pixel) => vehicleAt(pixel) !== null,
+  click(what, point, pixel) {
     if (!plan.answer) return;
     if (isEditing()) editor.click(what, point);
-    else watch.click(what);
+    else watch.click(what, vehicleAt(pixel));
   },
   drop(what, point) {
     if (plan.answer) editor.drop(what, point);
@@ -50,6 +53,8 @@ async function start() {
   addDemandLayers();
   addNetworkLayers();
   addResultLayers();
+  addLiveLayer();
+  applyVisuals();
   const fromServer = await api.getSettings();
   // After an update, an old copy of the server can still be running in another terminal.
   // It would send this new page data in the old form, so stop and explain instead.

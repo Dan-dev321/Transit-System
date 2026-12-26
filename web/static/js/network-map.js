@@ -98,12 +98,13 @@ function hit({ x, y }, layers) {
 
 // actions: click(what, point) and drop(what, point), where `what` is null for empty ground.
 // canDrag() says whether things can be moved at the moment.
-export function onNetworkPointer({ click, drop, canDrag }) {
-  onNetworkEvent("click", (event) => click(hit(event.point, [...HANDLES, "routes"]), toPoint(event)));
+// isVehicle(point) says whether there is a vehicle there.
+export function onNetworkPointer({ click, drop, canDrag, isVehicle }) {
+  onNetworkEvent("click", (event) => click(hit(event.point, [...HANDLES, "routes"]), toPoint(event), event.point));
 
   onNetworkEvent("mousemove", ({ point }) => {
     map.getCanvas().style.cursor = canDrag() ? (hit(point, HANDLES) ? "grab" : "")
-      : hit(point, ["network-stops", "routes"]) ? "pointer" : "";
+      : isVehicle(point) || hit(point, ["network-stops", "routes"]) ? "pointer" : "";
   });
 
   for (const [press, move, release] of [["mousedown", "mousemove", "mouseup"], ["touchstart", "touchmove", "touchend"]]) {

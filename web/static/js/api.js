@@ -20,7 +20,7 @@ const send = (method, address, data) => request(address, {
 const post = (address, data) => send("POST", address, data);
 
 // Must match VERSION in web/server.py. See start() in main.js.
-export const VERSION = 9;
+export const VERSION = 11;
 
 export const getSettings = () => request("/api/settings");
 export const getSavedLocations = () => request("/api/locations");
@@ -44,5 +44,9 @@ export const getNetwork = (id, networkId) => request(oneNetwork(id, networkId));
 export const saveNetwork = (id, networkId, network) => send("PUT", oneNetwork(id, networkId), network);
 export const getPassengers = (id, networkId) => request(`${oneNetwork(id, networkId)}/passengers`);
 export const deleteNetwork = (id, networkId) => request(oneNetwork(id, networkId), { method: "DELETE" });
+export const getWorld = (id, networkId) => request(`${oneNetwork(id, networkId)}/world`);
+export const advanceWorld = (id, networkId, options) => post(`${oneNetwork(id, networkId)}/world/advance`, options);
+export const lookAt = (id, networkId, what) => request(`${oneNetwork(id, networkId)}/world/look?${new URLSearchParams(what)}`);
+export const restartWorld = (id, networkId) => request(`${oneNetwork(id, networkId)}/world`, { method: "DELETE" });
 export const findStop = (id, networkId, point) => post(`${oneNetwork(id, networkId)}/stop-at`, point);
 export const moveStop = (id, networkId, stop, point) => post(`${oneNetwork(id, networkId)}/move-stop`, { stop, ...point });

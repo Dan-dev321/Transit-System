@@ -125,6 +125,15 @@
     </aside>
 
     <aside id="results" class="drawer right plate" aria-label="Results" hidden>
+      <h2>Days so far</h2>
+      <table id="days-table" class="table">
+        <thead><tr><th>Day</th><th>Journeys</th><th>Fares</th><th>Cost</th><th>Couldn't fit</th></tr></thead>
+        <tbody></tbody>
+      </table>
+      <p id="today-notes" class="hint"></p>
+      <button type="button" id="start-again" class="link">Start again from day 1</button>
+
+      <h2>What to expect on a typical day</h2>
       <p><strong id="riders"></strong> <span id="riders-share"></span></p>
       <div id="result-warnings"></div>
 
@@ -140,14 +149,14 @@
       <ul id="money-figures" class="figures"></ul>
       <div id="route-results-block">
         <h2>Routes</h2>
-        <table id="route-results">
+        <table id="route-results" class="table">
           <thead><tr><th>Route</th><th>Passengers</th><th>Fares</th><th>Cost</th></tr></thead>
           <tbody></tbody>
         </table>
       </div>
       <h2>Journeys</h2>
       <ul id="journey-figures" class="figures"></ul>
-      <h2>Journeys through the day</h2>
+      <h2>Expected through the day</h2>
       <div id="rider-hours"></div>
       <div class="hour-labels" aria-hidden="true"><span>00:00</span><span>06:00</span><span>12:00</span><span>18:00</span><span>24:00</span></div>
       <h2>Reaching a stop</h2>
@@ -168,11 +177,8 @@
       </div>
       <p id="fitted-warning" class="warning" hidden>You've changed how people make choices. The usual values were matched to Kilkenny's real passenger numbers, so results may be less realistic.</p>
       <div id="settings-lists">
-        <h2 id="plan-settings-title"></h2>
-        <div id="plan-settings"></div>
-        <h2 id="place-settings-title"></h2>
-        <div id="place-settings"></div>
-        <div id="flows-block">
+        <div id="settings-rows"></div>
+        <div id="flows-block" class="setting">
           <h3>Coming and going each day</h3>
           <p class="hint">Each is a percentage of the residents, so 300% means three visitors for every resident.</p>
           <div id="flows"></div>
@@ -185,9 +191,22 @@
     <div id="bottom">
       <p id="status" role="status" hidden><span id="status-text"></span><button type="button" id="close-status" aria-label="Close this message">×</button></p>
 
-      <div id="watch-bar" class="bar plate" hidden>
-        <div id="watch-routes" class="badges"></div>
-        <p id="headline"></p>
+      <div id="bars">
+        <div id="clock-bar" class="bar plate" hidden>
+          <p><span id="day"></span> <strong id="time"></strong></p>
+          <button type="button" id="play">Pause</button>
+          <div id="speeds" class="switch" role="group" aria-label="Speed">
+            <button type="button" value="1">1×</button>
+            <button type="button" value="15">15×</button>
+            <button type="button" value="60">60×</button>
+            <button type="button" value="300">300×</button>
+          </div>
+          <button type="button" id="skip">Skip an hour</button>
+        </div>
+        <div id="watch-bar" class="bar plate" hidden>
+          <div id="watch-routes" class="badges"></div>
+          <p id="headline"></p>
+        </div>
       </div>
 
       <div id="edit-bar" class="bar plate" hidden>
@@ -200,10 +219,10 @@
           <div id="route-fields">
             <div><label for="route-name">Route</label><input id="route-name" maxlength="30"></div>
             <div><label for="route-vehicle">Vehicle</label><select id="route-vehicle"></select></div>
-            <div><label for="every">Every (min)</label><input id="every" type="number" min="1" max="240"></div>
-            <div><label for="first">First</label><input id="first" type="time"></div>
-            <div><label for="last">Last</label><input id="last" type="time"></div>
-            <div id="route-shape-field"><span class="label" id="shape-label">Direction</span>
+            <div class="same-all-day"><label for="buses">Buses</label><input id="buses" type="number" min="1" max="240"></div>
+            <div class="same-all-day"><label for="every">Every (min)</label><input id="every" type="number" min="1" max="240"></div>
+            <div><span class="label" id="times-label">Times</span><button type="button" id="show-timetable" aria-describedby="times-label"></button></div>
+            <div><span class="label" id="shape-label">Direction</span>
               <div id="route-shape" class="switch" role="group" aria-labelledby="shape-label">
                 <button type="button" value="there_and_back">There and back</button>
                 <button type="button" value="loop">Loop</button>

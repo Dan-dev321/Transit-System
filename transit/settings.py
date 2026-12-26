@@ -36,43 +36,68 @@ class Setting:
     choices: tuple = ()             # (value, label) pairs to show as buttons, not a number
 
 
-MONEY, PEOPLE, TRAFFIC = "Money", "People", "Traffic"
+TICKETS, COSTS, WILLING, DEMAND, DRIVING, PATIENCE = (
+    "Ticket prices", "Running costs", "Willingness to use public transport",
+    "How many people travel", "Driving and traffic", "Patience and boarding")
 
+# The Advanced page has a dropdown for each group, in this order. The Custom page shows the
+# ones that aren't `advanced`.
 SETTINGS = [
-    Setting("fare", "Ticket price", MONEY, PLAN, guess.FARE, 0, 20, 0.05, "€",
+    Setting("fare", "Ticket price", TICKETS, PLAN, guess.FARE, 0, 20, 0.05, "€",
             "For a whole journey, including any changes."),
-    Setting("fuel_price", "Fuel price", MONEY, PLACE, guess.FUEL_PRICE, 0, 10, 0.05, "€ a litre",
+    Setting("student_fare", "Pupils and students pay", TICKETS, PLAN, guess.STUDENT_FARE, 0, 100, 5, "% of full price", advanced=True),
+    Setting("retired_fare", "Retired people pay", TICKETS, PLAN, guess.RETIRED_FARE, 0, 100, 5, "% of full price", advanced=True),
+    Setting("peak_fare", "Rush hour price", TICKETS, PLAN, 100, 0, 300, 5, "% of usual price",
+            "From 07:00 to 09:00 and 16:00 to 18:00.", advanced=True),
+
+    Setting("fuel_price", "Fuel price", COSTS, PLACE, guess.FUEL_PRICE, 0, 10, 0.05, "€ a litre",
             "Affects your vehicles, and people who drive."),
-    Setting("traffic", "Traffic", TRAFFIC, PLACE, 1.0, 0.3, 1.5, 0.05,
-            choices=((1.15, "Light"), (1.0, "Normal"), (0.75, "Heavy")),
-            hint="Heavy traffic slows cars and buses by a quarter."),
-    Setting("fuss", "Willing to use public transport", PEOPLE, PLACE, guess.TRANSIT_FEELS_MIN, 0, 60, 1, "minutes",
+    Setting("driver_cost", "Driver and staff", COSTS, PLAN, guess.DRIVER_COST, 0, 200, 1, "€ an hour",
+            "For each vehicle on the road.", advanced=True),
+    Setting("stop_cost", "Looking after each stop", COSTS, PLAN, 0, 0, 500, 1, "€ a day",
+            "Cleaning, shelters and signs.", advanced=True),
+    Setting("overheads", "Offices and everything else", COSTS, PLAN, 0, 0, 1_000_000, 50, "€ a day", advanced=True),
+    Setting("shortest_break", "Break at the end of the line", COSTS, PLAN, 5, 0, 30, 1, "minutes",
+            "Never less than 10% of the journey. Longer breaks need more vehicles.", advanced=True),
+
+    Setting("fuss", "Willing to use public transport", WILLING, PLACE, guess.TRANSIT_FEELS_MIN, 0, 60, 1, "minutes",
             choices=((guess.TRANSIT_FEELS_MIN + 8, "Less"), (guess.TRANSIT_FEELS_MIN, "Usual"),
                      (guess.TRANSIT_FEELS_MIN - 8, "More")), fitted=True),
-    Setting("can_drive", "Could go by car if they wanted", PEOPLE, PLACE, guess.CAN_DRIVE, 0, 100, 1, "%"),
-
-    Setting("student_fare", "Pupil and student ticket", MONEY, PLAN, guess.STUDENT_FARE, 0, 100, 5, "% of full price", advanced=True),
-    Setting("retired_fare", "Retired person's ticket", MONEY, PLAN, guess.RETIRED_FARE, 0, 100, 5, "% of full price", advanced=True),
-    Setting("driver_cost", "Driver and staff", MONEY, PLAN, guess.DRIVER_COST, 0, 200, 1, "€ an hour",
-            "For each vehicle on the road.", advanced=True),
-    Setting("shortest_break", "Break at the end of the line", TRAFFIC, PLAN, 5, 0, 30, 1, "minutes",
-            "Never less than 10% of the journey.", advanced=True),
-    Setting("car_kph", "Average car speed", TRAFFIC, PLACE, guess.CAR_KPH, 5, 80, 1, "km/h",
-            "In normal traffic, including junctions.", advanced=True),
-    Setting("parking", "Parking and walking to the car", TRAFFIC, PLACE, guess.PARKING_FEELS_MIN, 0, 60, 1, "minutes",
-            "Raise this for a city centre where parking is hard or expensive.", advanced=True),
-    Setting("no_car", "Extra trouble without a car", PEOPLE, PLACE, guess.NO_CAR_FEELS_MIN, 0, 90, 1, "minutes",
-            "For a taxi, a bicycle or asking for a lift.", advanced=True),
-    Setting("people_per_home", "People in each home", PEOPLE, PLACE, guess.PEOPLE_PER_HOME, 1, 8, 0.01, "", advanced=True),
-    Setting("walking_feels", "A minute of walking feels like", PEOPLE, PLACE, guess.WALKING_FEELS, 0.5, 5, 0.1, "minutes riding", advanced=True, fitted=True),
-    Setting("waiting_feels", "A minute of waiting feels like", PEOPLE, PLACE, guess.WAITING_FEELS, 0.5, 5, 0.1, "minutes riding", advanced=True, fitted=True),
-    Setting("boarding_feels", "Each vehicle caught feels like", PEOPLE, PLACE, guess.BOARDING_FEELS_MIN, 0, 30, 1, "extra minutes",
-            "So every change adds this again.", advanced=True, fitted=True),
-    Setting("longest_walk", "Longest walk to a stop", PEOPLE, PLACE, guess.LONGEST_WALK_MIN, 1, 40, 1, "minutes", advanced=True, fitted=True),
-    Setting("value_of_time", "An hour is worth", PEOPLE, PLACE, guess.VALUE_OF_TIME, 1, 100, 0.5, "€",
+    Setting("value_of_time", "An hour is worth", WILLING, PLACE, guess.VALUE_OF_TIME, 1, 100, 0.5, "€",
             "Lower means that people care more about prices.", advanced=True, fitted=True),
-    Setting("sensitivity", "How firmly people pick the best option", PEOPLE, PLACE, guess.SENSITIVITY, 0, 0.5, 0.005, "",
+    Setting("walking_feels", "A minute of walking feels like", WILLING, PLACE, guess.WALKING_FEELS, 0.5, 5, 0.1, "min riding", advanced=True, fitted=True),
+    Setting("waiting_feels", "A minute of waiting feels like", WILLING, PLACE, guess.WAITING_FEELS, 0.5, 5, 0.1, "min riding", advanced=True, fitted=True),
+    Setting("boarding_feels", "Each vehicle caught feels like", WILLING, PLACE, guess.BOARDING_FEELS_MIN, 0, 30, 1, "extra min",
+            "So every change adds this again.", advanced=True, fitted=True),
+    Setting("most_vehicles", "Most vehicles in one journey", WILLING, PLACE, guess.MOST_VEHICLES, 1, 3, 1, "",
+            choices=((1, "1, no changes"), (2, "2"), (3, "3")), advanced=True, fitted=True),
+    Setting("longest_walk", "Longest walk to a stop", WILLING, PLACE, guess.LONGEST_WALK_MIN, 1, 40, 1, "minutes", advanced=True, fitted=True),
+    Setting("longest_change", "Longest walk to change", WILLING, PLACE, guess.LONGEST_CHANGE_MIN, 0, 20, 1, "minutes", advanced=True, fitted=True),
+    Setting("longest_wait", "Average wait on infrequent routes", WILLING, PLACE, guess.LONGEST_WAIT_MIN, 1, 60, 1, "minutes",
+            "People look up the time first, so they never wait much longer than this on average.", advanced=True, fitted=True),
+    Setting("sensitivity", "How firmly people pick the best option", WILLING, PLACE, guess.SENSITIVITY, 0, 0.5, 0.005, "",
             "At 0 they choose at random.", advanced=True, fitted=True),
+
+    Setting("travel", "How much people go out", DEMAND, PLACE, 100, 0, 500, 5, "% of usual",
+            "Changes every kind of trip together."),
+    Setting("people_per_home", "People in each home", DEMAND, PLACE, guess.PEOPLE_PER_HOME, 1, 8, 0.01, "", advanced=True),
+
+    Setting("traffic", "Traffic", DRIVING, PLACE, 1.0, 0.3, 1.5, 0.05,
+            choices=((1.15, "Light"), (1.0, "Normal"), (0.75, "Heavy")),
+            hint="Heavy traffic slows cars and buses by a quarter."),
+    Setting("can_drive", "Could go by car if they wanted", DRIVING, PLACE, guess.CAN_DRIVE, 0, 100, 1, "%"),
+    Setting("car_kph", "Average car speed", DRIVING, PLACE, guess.CAR_KPH, 5, 80, 1, "km/h",
+            "In normal traffic, including junctions.", advanced=True),
+    Setting("car_litres", "Fuel a car uses for 100 km", DRIVING, PLACE, guess.CAR_LITRES_PER_100KM, 0, 30, 0.5, "litres", advanced=True),
+    Setting("parking", "Parking and walking to the car", DRIVING, PLACE, guess.PARKING_FEELS_MIN, 0, 60, 1, "minutes",
+            "Raise this for a city centre where parking is hard or expensive.", advanced=True),
+    Setting("no_car", "Extra trouble without a car", DRIVING, PLACE, guess.NO_CAR_FEELS_MIN, 0, 90, 1, "minutes",
+            "For a taxi, a bicycle or asking for a lift.", advanced=True),
+
+    Setting("full_limit", "Give up after this many full vehicles", PATIENCE, PLACE, guess.MOST_FULL_VEHICLES, 1, 10, 1, "", advanced=True),
+    Setting("patience", "Give up after waiting", PATIENCE, PLACE, guess.MOST_PATIENCE_MIN, 5, 240, 5, "minutes", advanced=True),
+    Setting("boarding_seconds", "Time for each person to board", PATIENCE, PLACE, guess.BOARDING_SECONDS, 0, 30, 0.5, "seconds",
+            "After the first five. Crowds make vehicles late.", advanced=True),
 ]
 BY_ID = {setting.id: setting for setting in SETTINGS}
 

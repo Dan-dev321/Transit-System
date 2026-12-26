@@ -86,6 +86,27 @@ def test_the_other_settings_push_the_right_way():
         assert result_with(**fewer).riders < usual, fewer
 
 
+def test_rush_hour_prices_only_apply_in_the_rush():
+    usual, dear = result_with(), result_with(peak_fare=300)
+    assert dear.riders_by_hour[8] < usual.riders_by_hour[8] and dear.riders_by_hour[12] == pytest.approx(usual.riders_by_hour[12])
+
+
+def test_stops_and_offices_add_to_the_cost():
+    town, network = town_with_buses()
+    assert result_with(town, network, stop_cost=10, overheads=500).fixed_cost == 530
+
+
+def test_people_going_out_more_means_more_of_every_trip():
+    people = count_people(town_with_buses()[0])
+    usual, more = (work_out_demand(people, Settings(), travel=travel) for travel in (1, 1.5))
+    assert sum(more.outings.values()).sum() == pytest.approx(1.5 * sum(usual.outings.values()).sum())
+
+
+def test_people_who_wont_change_only_take_one_bus():
+    town, network = town_with_buses()
+    assert result_with(town, network, most_vehicles=1).vehicles_each == pytest.approx(1)
+
+
 def test_no_sensitivity_means_choosing_at_random():
     town, network = town_with_buses()
     result = result_with(town, network, sensitivity=0)

@@ -15,6 +15,7 @@ export function showCard(title, contents, close) {
   top.className = "title-row";
   top.append(heading, closeButton);
   byId("card").replaceChildren(top, ...contents);
+  byId("card").classList.remove("wide");
   byId("card").hidden = false;
 }
 

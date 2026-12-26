@@ -238,6 +238,17 @@ export function hideRouteLines(hide) {
   applyVisibility();
 }
 
+const BUILDINGS = ["buildings", "building-edges", "homes", "grounds"];
+const NAMES = ["minor-street-names", "main-street-names", "landmarks-1", "landmarks-2", "other-names", "dots"];
+let detail = { buildings: true, names: true };
+
+// Draw less, for slower computers. This only affects the view with the routes.
+export function setDetail({ buildings, names, pixelRatio }) {
+  detail = { buildings, names };
+  if (map.getPixelRatio() !== pixelRatio) map.setPixelRatio(pixelRatio);
+  applyVisibility();
+}
+
 function applyVisibility() {
   // While choosing, only the world map and the new circle are shown.
   const switchedOff = new Set([...CATEGORIES, ...OVERLAYS]
@@ -248,7 +259,8 @@ function applyVisibility() {
     const belongsElsewhere = Object.entries(ONLY_IN).some(([name, sources]) => name !== view && sources.includes(source));
     const inThisView = !belongsElsewhere && !HIDDEN_IN[view ?? "places"].includes(id);
     const visible = forChoosing === choosing && (choosing || inThisView) && !switchedOff.has(id)
-      && !(routeLinesHidden && ROUTE_LINES.includes(id));
+      && !(routeLinesHidden && ROUTE_LINES.includes(id))
+      && !(view === "network" && ((!detail.buildings && BUILDINGS.includes(id)) || (!detail.names && NAMES.includes(id))));
     map.setLayoutProperty(id, "visibility", visible ? "visible" : "none");
   }
 

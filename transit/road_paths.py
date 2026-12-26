@@ -67,7 +67,7 @@ class RoadPaths:
             if not road.one_way:
                 self._leaving[road.end].append((i, False, road.start))
         self._prepare_nearest()
-        self._found = {}                            # paths already worked out
+        self._found, self._positions = {}, {}       # paths and positions already worked out
 
     # ------------------------------------------------ positions
 
@@ -82,6 +82,12 @@ class RoadPaths:
         A stop usually has more than one: the two sides of a dual carriageway, or two
         one-way streets next to each other, are different roads.
         """
+        key = (*point, only_nearest)
+        if key not in self._positions:
+            self._positions[key] = self._find_positions(point, only_nearest)
+        return self._positions[key]
+
+    def _find_positions(self, point: Point, only_nearest: bool) -> list[Position]:
         # Find the closest place on every straight stretch of every road at once.
         p = np.array(to_metres(point, self.centre))
         t = np.clip(((p - self._from) * self._step).sum(axis=1) / self._step_squared, 0, 1)

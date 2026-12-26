@@ -15,8 +15,6 @@ LEISURE = "leisure"
 TRANSPORT = "transport"
 UNKNOWN = "unknown"     # a building that nobody has described yet
 
-CATEGORIES = [HOME, SHOP, OFFICE, INDUSTRY, EDUCATION, HEALTH, LEISURE, TRANSPORT, UNKNOWN]
-
 AMENITIES = {
     "school": EDUCATION, "college": EDUCATION, "university": EDUCATION,
     "kindergarten": EDUCATION, "childcare": EDUCATION,

@@ -14,16 +14,20 @@ from transit.coming_and_going import MOST_PERCENT, Settings
 from transit.demand import count_people, work_out_demand
 from transit.demand_report import describe_zone, summarise
 from transit.lines import Pathfinders, trace
+from transit.live_plan import DAY, LivePlan
 from transit.location import FORMAT
 from transit.modes import MODES
 from transit.network import Network, find_mistakes, move_stop, stop_at, tidy
 from transit.network_report import describe_network
 from transit.passengers import count_passengers
 from transit.passengers_report import describe_passengers
+from web.worlds import Worlds
 
 # Must match VERSION in static/js/api.js. If an old copy of this server is still running
 # after an update, the page notices the difference and says so.
-VERSION = 9
+VERSION = 11
+
+MOST_SECONDS = DAY       # the furthest the live world can move in one request
 
 # Some Windows computers have these set wrongly, and browsers then refuse to run them.
 mimetypes.add_type("text/javascript", ".js")
@@ -36,6 +40,7 @@ class BadRequest(Exception):
 
 def create_app(locations_folder=storage.LOCATIONS_FOLDER) -> Flask:
     app = Flask(__name__)
+    worlds = Worlds(locations_folder)
 
     @app.get("/")
     def home_page():
@@ -62,6 +67,7 @@ def create_app(locations_folder=storage.LOCATIONS_FOLDER) -> Flask:
 
     @app.delete("/api/locations/<location_id>")
     def delete_location(location_id):
+        worlds.forget(location_id)
         storage.delete_location(location_id, locations_folder)
         return jsonify(id=location_id)
 
@@ -110,7 +116,7 @@ def create_app(locations_folder=storage.LOCATIONS_FOLDER) -> Flask:
         settings = storage.load_settings(location_id, locations_folder)
         people = _count_people(location_id, locations_folder, last_changed(location_id),
                                current_rules(location_id).people_per_home)
-        return work_out_demand(people, settings)
+        return work_out_demand(people, settings, travel=current_rules(location_id).travel / 100)
 
     @app.get("/api/locations/<location_id>/settings")
     def get_place_settings(location_id):
@@ -190,8 +196,39 @@ def create_app(locations_folder=storage.LOCATIONS_FOLDER) -> Flask:
         return jsonify(network={"stops": network.stops},
                        **describe_passengers(result, demand, network, lines, finders, rules))
 
+    # ------------------------------------------------ the live world
+
+    def make_live_plan(location_id, network_id):
+        network = storage.load_network(location_id, network_id, locations_folder)
+        finders, rules = pathfinders(location_id), current_rules(location_id, network)
+        lines = [trace(route, network, finders, rules) for route in network.routes]
+        return LivePlan(network, lines, current_demand(location_id), finders, rules)
+
+    @app.get("/api/locations/<location_id>/networks/<network_id>/world")
+    def get_world(location_id, network_id):
+        return jsonify(worlds.now(location_id, network_id, make_live_plan))
+
+    @app.post("/api/locations/<location_id>/networks/<network_id>/world/advance")
+    def advance_world(location_id, network_id):
+        body = _read_body()
+        seconds, known = body.get("seconds"), body.get("shapes_known", 0)
+        if not rulebook.is_number(seconds) or not 0 < seconds <= MOST_SECONDS or not isinstance(known, int) or known < 0:
+            raise BadRequest("The clock can only move forward by up to a day at a time.")
+        return jsonify(worlds.advance(location_id, network_id, make_live_plan, seconds, known, skip=bool(body.get("skip"))))
+
+    @app.get("/api/locations/<location_id>/networks/<network_id>/world/look")
+    def look_closer(location_id, network_id):
+        return jsonify(worlds.look(location_id, network_id, request.args.get("stop"), request.args.get("vehicle", type=int)))
+
+    @app.delete("/api/locations/<location_id>/networks/<network_id>/world")
+    def restart_world(location_id, network_id):
+        worlds.forget(location_id, network_id)
+        storage.delete_world(location_id, network_id, locations_folder)
+        return jsonify(worlds.now(location_id, network_id, make_live_plan))
+
     @app.delete("/api/locations/<location_id>/networks/<network_id>")
     def delete_network(location_id, network_id):
+        worlds.forget(location_id, network_id)
         storage.delete_network(location_id, network_id, locations_folder)
         return jsonify(id=network_id)
 

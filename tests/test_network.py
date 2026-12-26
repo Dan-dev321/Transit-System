@@ -11,7 +11,7 @@ from transit.lines import Pathfinders, make_timetable, trace
 from transit.location import Place, Road, Stop
 from transit.modes import BUS, Mode
 from transit.network import (
-    COLORS, LOOP, Detour, Network, NetworkStop, Route, count_shared, find_mistakes, move_stop, real_stops, stop_at, tidy,
+    COLORS, LOOP, Detour, Network, NetworkStop, Period, Route, find_mistakes, move_stop, real_stops, stop_at, tidy,
 )
 from transit.network_report import describe_network
 from transit.road_paths import Pace, Path, Piece, Position, RoadPaths
@@ -57,6 +57,11 @@ def network_of(*stops, routes):
 
 def route(route_id, stops, **options):
     return Route(route_id, route_id, COLORS[0], stops=stops, **options)
+
+
+def count_shared(network):
+    """How many stops are used by more than one route."""
+    return sum(1 for s in network.stops if sum(s.id in r.stops for r in network.routes) > 1)
 
 
 def metres(legs):
@@ -154,6 +159,18 @@ def test_timetable():
     assert timetable.km_per_day == pytest.approx(13 * 0.8, rel=0.01)
 
 
+def test_a_different_number_of_buses_through_the_day():
+    periods = [Period(360, 600, buses=3), Period(600, 960, buses=2), Period(1000, 1100, every=30)]
+    network = network_of(stop("a", 0, 0), stop("b", 400, 0), routes=[route("1", ["a", "b"], periods=periods)])
+    timetable = trace(network.routes[0], network, Pathfinders(grid())).timetable
+    morning, middle, evening = timetable.spells         # the round trip is 12.4 minutes
+    assert (morning.every, morning.vehicles, middle.every, middle.vehicles) == (5, 3, 7, 2)
+    assert (evening.every, evening.vehicles, evening.times) == (30, 1, [1000, 1030, 1060, 1090])
+    assert morning.times[-1] == 595 and middle.times[0] == 600      # they don't both leave at 10:00
+    assert timetable.vehicles == 3 and timetable.departures == len(timetable.times)
+    assert find_mistakes(network) == []
+
+
 def test_a_route_with_fewer_than_two_stops_is_allowed():
     for stops in ([], ["a"]):
         network = network_of(stop("a", 0, 0), routes=[route("1", stops)])
@@ -194,7 +211,7 @@ def test_moving_a_shared_stop_moves_it_for_every_route():
                          routes=[route("1", ["a", "b"]), route("2", ["b", "c"])])
     moved = move_stop(network, "b", at(200, 100))
     assert distance_m(moved.stop("b").point, at(200, 100)) < 1
-    assert len(moved.routes_at("b")) == 2 and count_shared(moved) == 1
+    assert sum("b" in r.stops for r in moved.routes) == 2 and count_shared(moved) == 1
 
 
 def test_dropping_a_stop_onto_another_joins_them():
@@ -295,6 +312,9 @@ def test_making_changing_copying_and_deleting_networks(page, tmp_path):
 @pytest.mark.parametrize("change", [
     {"stops": ["s1", "s9"]}, {"stops": ["s1", "s1"]}, {"vehicle": "rocket"}, {"shape": "square"}, {"every": 0},
     {"every": "often"}, {"first": 600, "last": 500}, {"color": "red"}, {"surprise": 1},
+    {"periods": [{"start": 600, "end": 500, "buses": 2}]}, {"periods": [{"start": 360, "end": 600}]},
+    {"periods": [{"start": 360, "end": 600, "buses": 2, "every": 10}]}, {"periods": [{"start": 360, "end": 600, "buses": 0}]},
+    {"periods": [{"start": 360, "end": 600, "buses": 2}, {"start": 500, "end": 900, "buses": 1}]},
 ])
 def test_impossible_routes_are_refused(page, change):
     page.post(URL, json={"name": "Plan"})
