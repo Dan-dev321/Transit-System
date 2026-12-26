@@ -13,10 +13,16 @@ import numpy as np
 
 from transit.geometry import Point, distance_m, to_metres
 from transit.location import Location, Road
-from transit.modes import Mode
 
 STOP_REACH_M = 30       # a stop can also be served from roads this much further away
 TURN_ROUND_S = 120      # how strongly to avoid turning round in the road
+
+
+@dataclass(frozen=True)
+class Pace:
+    """How fast a vehicle can go."""
+    top_speed_kph: float
+    share_of_limit: float       # its average speed, as a share of each road's speed limit
 
 
 @dataclass(frozen=True)
@@ -109,20 +115,20 @@ class RoadPaths:
 
     # ------------------------------------------------ searching
 
-    def find(self, starts: list[Position], ends: list[Position], mode: Mode,
+    def find(self, starts: list[Position], ends: list[Position], pace: Pace,
              arrived_by: Piece | None = None) -> Path:
         """The quickest path from any of the starts to any of the ends.
 
         `arrived_by` is how the vehicle got to the start. Setting off back the way it
         came would mean turning round in the road, so that is avoided where possible.
         """
-        key = (tuple(starts), tuple(ends), mode.id, arrived_by and (arrived_by.road, arrived_by.forwards))
+        key = (tuple(starts), tuple(ends), pace, arrived_by and (arrived_by.road, arrived_by.forwards))
         if key not in self._found:
-            self._found[key] = self._search(starts, ends, mode, arrived_by)
+            self._found[key] = self._search(starts, ends, pace, arrived_by)
         return self._found[key]
 
-    def _search(self, starts, ends, mode, arrived_by) -> Path:
-        pace = [3.6 / (min(road.speed_kph, mode.top_speed_kph) * mode.share_of_limit) for road in self.roads]
+    def _search(self, starts, ends, pace_of, arrived_by) -> Path:
+        pace = [3.6 / (min(road.speed_kph, pace_of.top_speed_kph) * pace_of.share_of_limit) for road in self.roads]
         finishing = defaultdict(list)               # junction -> ways to finish from it
         best_cost, best_end = float("inf"), None
         queue, cost_to, came_from, count = [], {}, {}, 0

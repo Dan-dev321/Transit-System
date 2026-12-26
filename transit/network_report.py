@@ -6,12 +6,13 @@ from transit.lines import Line, Pathfinders, make_timetable, trace
 from transit.modes import MODES
 from transit.network import Network, real_stops
 from transit.road_paths import Piece
+from transit.settings import make_rules
 
 SIDES = [0, 1, -1, 2, -2, 3, -3, 4, -4]     # the middle of the road first, then either side
 
 
-def describe_network(network: Network, pathfinders: Pathfinders) -> dict:
-    lines = [trace(route, network, pathfinders) for route in network.routes]
+def describe_network(network: Network, pathfinders: Pathfinders, rules=make_rules()) -> dict:
+    lines = [trace(route, network, pathfinders, rules) for route in network.routes]
     used = [_roads_used(line, pathfinders) for line in lines]
     sides = _choose_sides([{road for road, *_ in pieces} for pieces in used])
     return {
@@ -24,7 +25,7 @@ def describe_network(network: Network, pathfinders: Pathfinders) -> dict:
                 "pieces": _pieces_to_draw(pieces, pathfinders[line.mode.runs_on]),
                 "metres_out": round(sum(leg.metres for leg in line.out)),
                 "metres_back": round(sum(leg.metres for leg in line.back)),
-                **asdict(make_timetable(line)),
+                **asdict(make_timetable(line, rules)),
             }
             for line, pieces, side in zip(lines, used, sides)
         ],

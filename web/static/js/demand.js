@@ -1,7 +1,10 @@
-// The "People and trips" part of the panel.
+// The People drawer: who lives here, and the trips they make. Its sliders for coming and
+// going are on the Settings page with everything else that can be changed.
 
 import * as api from "./api.js";
 import * as drawing from "./demand-map.js";
+import { reload, run } from "./plan.js";
+import { isOpen, onScreenChange } from "./screen.js";
 import { byId, roughly, showStatus, smallButton, textSpan } from "./ui.js";
 
 const SLIDERS = [
@@ -23,24 +26,30 @@ export function setLocation(id, opened) {
   if (id !== locationId) selected = null;
   locationId = id;
   location = opened;
+  forget();
+}
+
+// Forget the figures, because a setting that affects them was changed.
+export function forget() {
+  latest += 1;
   demand = null;
 }
 
-export async function show() {
-  if (!demand) await receive(() => api.getDemand(locationId));
-  else draw();
-}
-
-async function receive(request) {
-  const number = ++latest;
-  const answer = await request();
-  if (number !== latest) return;
-  demand = answer;
-  drawing.setDemand(location, demand);
+// Fetch the figures if they aren't here yet, and draw whichever parts are showing.
+export async function load() {
+  if (!demand) {
+    const number = ++latest;
+    const answer = await api.getDemand(locationId);
+    if (number !== latest) return;
+    demand = answer;
+    drawing.setDemand(location, demand);
+  }
   draw();
 }
 
 function draw() {
+  drawSliders();
+  if (!isOpen("people")) return;
   byId("demand-summary").textContent =
     `About ${roughly(demand.residents)} residents. With commuters and visitors, that makes ${roughly(demand.trips)} trips on a typical weekday.`;
   byId("demand-warnings").replaceChildren(...demand.warnings.map((text) => {
@@ -49,11 +58,14 @@ function draw() {
     warning.textContent = text;
     return warning;
   }));
-  drawSliders();
   drawTables();
   drawView();
   showZone();
 }
+
+onScreenChange((now, before) => {
+  if (now.drawer === "people" && before.drawer !== "people") load().catch((error) => showStatus(error.message, "warning"));
+});
 
 // ---------------------------------------------------------------- what the map shows
 
@@ -190,9 +202,11 @@ function drawSliders() {
 function sendSettings() {
   const settings = Object.fromEntries(SLIDERS.map(({ id }) =>
     [id, byId(`${id}-auto`).checked ? null : Number(byId(`${id}-number`).value)]));
-  receive(() => api.changeDemand(locationId, settings))
-    .then(() => showStatus(""))
-    .catch((error) => showStatus(error.message, "warning"));
+  run(async () => {
+    await api.changePlaceSettings(locationId, settings);
+    forget();
+    await reload();             // which also draws the Settings page again
+  });
 }
 
 // ---------------------------------------------------------------- one zone

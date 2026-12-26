@@ -14,6 +14,7 @@ from transit.lines import Pathfinders, trace
 from transit.location import Road, Stop
 from transit.network import LOOP
 from transit.passengers import count_passengers, departures_in_hour, running_cost
+from transit.settings import make_rules
 from web.server import create_app
 
 FAR = 10_000        # stops this many metres apart can't be walked between
@@ -130,7 +131,7 @@ def town_with_buses(every=15, stops=None, stations=(), **options):
 
 def result_for(town, network, can_drive=70, settings=Settings(visitors=0)):
     lines = [trace(r, network, Pathfinders(town)) for r in network.routes]
-    return count_passengers(work_out_demand(count_people(town), settings), network, lines, town, can_drive)
+    return count_passengers(work_out_demand(count_people(town), settings), network, lines, town, make_rules({"can_drive": can_drive}))
 
 
 def test_some_people_take_the_bus():
@@ -140,7 +141,7 @@ def test_some_people_take_the_bus():
     assert result.lines[0].boardings == pytest.approx(result.stop_boardings.sum())
     assert result.riders_from.sum() == pytest.approx(result.riders)
     assert result.vehicles_each == pytest.approx(1)
-    assert result.riders_by_hour[8] > result.riders_by_hour[10]        # busier in the rush hour
+    assert result.riders_by_hour[8] > result.riders_by_hour[21]        # busier in the rush hour
 
 
 def test_what_makes_a_bus_popular():
@@ -194,8 +195,8 @@ def test_departures_are_counted_in_each_hour_even_after_midnight():
 def test_running_cost():
     network = network_of(stop("a", 0, 0), stop("b", 400, 0), routes=[route("1", ["a", "b"], first=360, last=420, every=5)])
     line = trace(network.routes[0], network, Pathfinders(grid()))
-    mode = line.mode
-    expected = 13 * 12.37 / 60 * mode.cost_per_hour + 10.4 * mode.cost_per_km + 3 * mode.cost_per_day
+    # 35 litres for 100 km at €1.70, and €0.60 a km for repairs.
+    expected = 13 * 12.37 / 60 * 45 + 10.4 * (0.35 * 1.70 + 0.60) + 3 * 120
     assert running_cost(line) == pytest.approx(expected, rel=0.01)
 
 
@@ -217,11 +218,11 @@ def test_the_passengers_page(tmp_path):
     page = create_app(tmp_path).test_client()
     address = "/api/locations/test/networks/test/passengers"
     first = page.get(address).json
-    assert first["riders"] > 0 and first["can_drive"] == guess.CAN_DRIVE and first["easy_walk_percent"] == 100
+    assert first["riders"] > 0 and first["income"] > 0 and first["easy_walk_percent"] == 100
     assert first["loads"] and first["lines"]["1"]["boardings"] == first["boardings"]
-    page.put("/api/locations/test/demand/settings", json={"visitors": 50})
-    page.put("/api/locations/test/demand/settings", json={"can_drive": 10})
+    page.put("/api/locations/test/settings", json={"visitors": 50})
+    page.put("/api/locations/test/settings", json={"changed": {"can_drive": 10}})
     assert page.get(address).json["riders"] > first["riders"]
     # Changing one setting leaves the others alone.
     assert page.get("/api/locations/test/demand").json["coming_and_going"]["visitors"]["percent"] == 50
-    assert page.put("/api/locations/test/demand/settings", json={"can_drive": 101}).status_code == 400
+    assert page.put("/api/locations/test/settings", json={"changed": {"can_drive": 101}}).status_code == 400

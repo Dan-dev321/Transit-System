@@ -1,12 +1,11 @@
 // Draws how far people live from a stop, and how many travel along each road.
 
-import { maplibreMap as map } from "./map.js";
+import { hideRouteLines, maplibreMap as map } from "./map.js";
 
 const EMPTY = { type: "FeatureCollection", features: [] };
 const collection = (features) => ({ type: "FeatureCollection", features });
 const feature = (type, coordinates, properties) => ({ type: "Feature", properties, geometry: { type, coordinates } });
 const flip = ([lat, lon]) => [lon, lat];
-let onScreen = false;       // whether passengers are being shown instead of routes
 const COLORS = { easy: "#2a8571", further: "#a5d3c5", too_far: "#ee9a5f" };
 
 export function addResultLayers() {
@@ -28,16 +27,8 @@ export function addResultLayers() {
   } }, "network-stops");
 }
 
-// The routes' own lines would hide the number of passengers, so they make way for it.
-function showRouteLines(visible) {
-  for (const id of ["routes", "route-edges", "route-arrows"]) {
-    map.setLayoutProperty(id, "visibility", visible ? "visible" : "none");
-  }
-}
-
 export function clear() {
-  if (map.getLayer("routes") && onScreen) showRouteLines(true);
-  onScreen = false;
+  hideRouteLines(false);
   for (const id of ["walking", "road-loads", "stop-loads"]) map.getSource(id)?.setData(EMPTY);
 }
 
@@ -58,8 +49,7 @@ export function showWalking(location, { walk_from_homes, easy_walk_min, longest_
 // Returns the most people on any road in one direction.
 export function showPassengers({ loads, stops, network }) {
   clear();
-  showRouteLines(false);
-  onScreen = true;
+  hideRouteLines(true);       // they would cover the number of passengers
   const busiest = Math.max(0, ...loads.map(({ people }) => people));
   map.getSource("road-loads").setData(collection(loads.map(({ people, points }) =>
     feature("LineString", points.map(flip), { size: people / busiest }))));

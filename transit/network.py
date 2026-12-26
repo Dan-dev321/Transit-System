@@ -7,9 +7,10 @@ import re
 from collections import Counter
 from dataclasses import dataclass, field, replace
 
+from transit import settings, vehicles
 from transit.geometry import Point, distance_m
 from transit.location import Location
-from transit.modes import MODES
+from transit.vehicles import VehicleType, usual_garage
 
 SAME_STOP_M = 40            # a new stop this close to another one is the same stop
 SAME_NAME_M = 150           # stops with one name this close are two sides of one road
@@ -44,7 +45,7 @@ class Route:
     id: str
     name: str
     color: str
-    mode: str = "bus"
+    vehicle: str = "large"      # id of a type in the network's garage
     shape: str = THERE_AND_BACK
     stops: list[str] = field(default_factory=list)
     detours: list[Detour] = field(default_factory=list)
@@ -63,6 +64,11 @@ class Network:
     name: str
     stops: list[NetworkStop] = field(default_factory=list)
     routes: list[Route] = field(default_factory=list)
+    garage: list[VehicleType] = field(default_factory=usual_garage)
+    settings: dict[str, float] = field(default_factory=dict)    # only those that were changed
+
+    def vehicle(self, route: Route) -> VehicleType:
+        return next(vehicle for vehicle in self.garage if vehicle.id == route.vehicle)
 
     def stop(self, stop_id: str) -> NetworkStop:
         return next(stop for stop in self.stops if stop.id == stop_id)
@@ -157,7 +163,9 @@ def real_stops(location: Location) -> list[NetworkStop]:
 def find_mistakes(network: Network) -> list[str]:
     """Reasons a network can't be saved. The page shouldn't let these happen."""
     ids = [stop.id for stop in network.stops]
-    mistakes = []
+    mistakes = [mistake for mistake in (settings.find_mistake(network.settings, settings.PLAN),
+                                        vehicles.find_mistake(network.garage)) if mistake]
+    in_garage = {vehicle.id for vehicle in network.garage}
     if len(set(ids)) != len(ids) or len({route.id for route in network.routes}) != len(network.routes):
         mistakes.append("Two stops or routes have the same id.")
     for route in network.routes:
@@ -165,8 +173,8 @@ def find_mistakes(network: Network) -> list[str]:
             mistakes.append(f"{route.name} calls at a stop that doesn't exist.")
         if any(a == b for a, b in zip(route.stops, route.stops[1:])):
             mistakes.append(f"{route.name} calls at the same stop twice in a row.")
-        if route.mode not in MODES:
-            mistakes.append(f"{route.name} uses an unknown kind of transport.")
+        if route.vehicle not in in_garage:
+            mistakes.append(f"{route.name} uses a vehicle that isn't in the garage.")
         if route.shape not in (THERE_AND_BACK, LOOP):
             mistakes.append(f"{route.name} must go there and back, or in a loop.")
         if not re.fullmatch(r"#[0-9a-fA-F]{6}", route.color):

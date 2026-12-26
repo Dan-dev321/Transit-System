@@ -39,7 +39,7 @@ map.addControl(new maplibre.ScaleControl(), "bottom-left");
 const hidden = new Set(OVERLAYS.filter((overlay) => overlay.startsHidden).map((overlay) => overlay.id));
 let openLocation = null;
 let choosing = false;
-let view = "places";        // or "demand" or "network"
+let view = null;            // "places", "demand" or "network"
 
 // Sources that belong to one view, and are hidden in the others.
 const ONLY_IN = {
@@ -55,6 +55,9 @@ const HIDDEN_IN = {
 };
 // Routes need to stand out, so buildings and neighbourhoods are drawn faintly behind them.
 const FADED_BEHIND_ROUTES = ["buildings", "homes", "neighbourhoods"];
+
+const ROUTE_LINES = ["routes", "route-edges", "route-arrows"];
+let routeLinesHidden = false;
 
 const usualOpacity = {};
 
@@ -218,12 +221,20 @@ export function setLayerVisible(id, visible) {
 }
 
 export function setView(name) {
+  if (name === view) return;
   view = name;
   map.getCanvas().style.cursor = "";
   for (const id of FADED_BEHIND_ROUTES) {
     usualOpacity[id] ??= map.getPaintProperty(id, "fill-opacity");
     map.setPaintProperty(id, "fill-opacity", name === "network" ? 0.35 : usualOpacity[id]);
   }
+  applyVisibility();
+}
+
+// Hide the routes' own lines while something else is drawn in their place.
+export function hideRouteLines(hide) {
+  if (hide === routeLinesHidden) return;
+  routeLinesHidden = hide;
   applyVisibility();
 }
 
@@ -235,8 +246,9 @@ function applyVisibility() {
     if (!source) continue;
     const forChoosing = source === "world" || source === "new-area";
     const belongsElsewhere = Object.entries(ONLY_IN).some(([name, sources]) => name !== view && sources.includes(source));
-    const inThisView = !belongsElsewhere && !HIDDEN_IN[view].includes(id);
-    const visible = forChoosing === choosing && (choosing || inThisView) && !switchedOff.has(id);
+    const inThisView = !belongsElsewhere && !HIDDEN_IN[view ?? "places"].includes(id);
+    const visible = forChoosing === choosing && (choosing || inThisView) && !switchedOff.has(id)
+      && !(routeLinesHidden && ROUTE_LINES.includes(id));
     map.setLayoutProperty(id, "visibility", visible ? "visible" : "none");
   }
 
@@ -278,9 +290,15 @@ export function stopChoosing() {
 
   map.setMaxBounds(null);
   map.setMinZoom(0);
-  map.fitBounds(geojson.circleBounds(openLocation), { padding: 44, animate: false });
+  map.fitBounds(geojson.circleBounds(openLocation), { padding: roomForBars(), animate: false });
   map.setMinZoom(map.getZoom() - 0.5);
   map.setMaxBounds(geojson.circleBounds(openLocation, 4));
+}
+
+// Leave space around the circle for the sign at the top and the bar at the bottom.
+function roomForBars() {
+  const { clientHeight } = map.getContainer();
+  return clientHeight < 500 ? 20 : { top: 84, bottom: 92, left: 30, right: 30 };
 }
 
 export function onDemandClick(action) {

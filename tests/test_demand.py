@@ -197,7 +197,8 @@ def page(tmp_path):
 
 
 def test_settings_are_kept_even_after_downloading_again(page, tmp_path):
-    changed = page.put("/api/locations/test/demand/settings", json={"visitors": 300}).json
+    page.put("/api/locations/test/settings", json={"visitors": 300})
+    changed = page.get("/api/locations/test/demand").json
     assert changed["coming_and_going"]["visitors"]["percent"] == 300
     assert changed["coming_and_going"]["work_in"]["automatic"]
     storage.write_location("test", make_town(), tmp_path)
@@ -205,14 +206,14 @@ def test_settings_are_kept_even_after_downloading_again(page, tmp_path):
 
 
 def test_deleting_a_location_deletes_its_settings(page, tmp_path):
-    page.put("/api/locations/test/demand/settings", json={"visitors": 300})
+    page.put("/api/locations/test/settings", json={"visitors": 300})
     page.delete("/api/locations/test")
     assert list((tmp_path / "settings").iterdir()) == []
 
 
 @pytest.mark.parametrize("settings", [{"visitors": 501}, {"work_in": -1}, {"leaving": "lots"}, {"visitors": True}, []])
 def test_impossible_settings_are_refused(page, settings):
-    assert page.put("/api/locations/test/demand/settings", json=settings).status_code == 400
+    assert page.put("/api/locations/test/settings", json=settings).status_code == 400
 
 
 def test_missing_things_are_explained(page, tmp_path):

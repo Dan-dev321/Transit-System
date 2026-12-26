@@ -58,8 +58,9 @@ class Demand:
         )
 
 
-def count_people(location: Location, known_population: float | None = None) -> People:
-    residents = estimate_residents(location.neighbourhoods, known_population)
+def count_people(location: Location, known_population: float | None = None,
+                 people_per_home: float = guess.PEOPLE_PER_HOME) -> People:
+    residents = estimate_residents(location.neighbourhoods, known_population, people_per_home)
     zones, home_zones = make_zones(location, residents, estimate_capacities(location.places))
     return People(residents, home_zones, zones, distances_between(zones, (location.lat, location.lon)))
 

@@ -1,16 +1,17 @@
 # How stage 3 works
 
-Stage 3 comes in three parts. This guide covers **3a**: stops, routes and timetables. Passengers (3b) are in [their own guide](stage-3-passengers.md), and the live simulation (3c) comes next.
+This guide covers stops, routes and timetables. [Passengers](stage-3-passengers.md) and [settings](stage-3-settings.md) have their own guides.
 
 ## Drawing a network
 
-1. Open the **Routes** tab and press **New route**.
+1. Press **Edit**, then **New route**.
 2. Click the map to place stops. The route follows the quickest roads between them.
 3. Drag the route to send it another way. A dot marks where you dragged it; click the dot to undo that.
-4. Click the route to add a stop part way along, or click the first stop again to make a loop.
-5. Set the times and how often it runs, then press **Done**.
+4. Click the route to add a stop part way along, or click the first stop and choose **Finish as a loop**.
+5. Choose a vehicle, the times and how often it runs, then press **Done**.
+6. Click any stop on the route to rename it, remove it, or add another after it.
 
-Each location can have several networks. **Copy** one to try a different version and keep the original.
+Each location can have several networks, called plans on the page. Click the green sign to see them. **Copy** one to try a different version and keep the original.
 
 ## Shared stops
 
@@ -26,7 +27,8 @@ The grey dots are the stops that exist in real life. Click one to use it, and it
 
 ## The path through the code
 
-    transit/modes.py             what a bus is: its speed, size and what it runs on
+    transit/modes.py             a kind of transport, such as a bus, and what it runs on
+    transit/vehicles.py          the models of it in the garage: their size, speed and cost
     transit/network.py           stops, routes, and the rules for sharing stops
         │
     transit/lines.py             finds the way along each route, and its timetable
@@ -67,15 +69,16 @@ This is why running a route twice as often costs about twice as much, and why sh
 
 ## Adding trams, a tube or an overground
 
-1. Describe it in `modes.py`: its speed, capacity and what it `runs_on`.
-2. If that isn't `"roads"`, write a class with the same methods as `RoadPaths` and add it to `PATHFINDERS` in `lines.py`. A tube could simply go straight between its stops.
-3. Add a choice of mode to the route editor in `web/static/js/network.js`.
+1. Describe it in `modes.py`: what it `runs_on`, and whether traffic slows it down.
+2. Add at least one model of it to `usual_garage` in `vehicles.py`: its size, speed and costs.
+3. If it doesn't run on `"roads"`, write a class with the same methods as `RoadPaths` and add it to `PATHFINDERS` in `lines.py`. A tube could simply go straight between its stops.
+4. Let the Garage add vehicles of that kind, in `web/static/js/garage.js`. Routes can then choose it like any other vehicle.
 
 Stops, sharing, timetables and drawing already work with any mode. `test_a_new_mode_only_needs_a_description_and_a_pathfinder` adds a pretend tube line that shares a stop with a bus.
 
 ## Things it doesn't do yet
 
-- Buses drive at 70% of the speed limit all day, with no rush hour.
+- Buses drive at 70% of the speed limit in normal traffic. That can be changed, but it is the same all day.
 - A route runs equally often all day.
 - It doesn't know about bus-only turns, low bridges or narrow streets.
 - The last departure is when the last bus leaves the first stop. It still finishes its round trip.

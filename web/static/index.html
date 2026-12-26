@@ -9,104 +9,90 @@
   <link rel="stylesheet" href="/static/css/style.css">
 </head>
 <body>
-  <aside class="panel">
-    <!-- The green road sign shows the location that is open -->
-    <header class="sign">
-      <h1 id="sign-name">Transit System</h1>
-      <p id="sign-detail">Choose a location to begin</p>
-    </header>
+  <!-- The map fills the window, and everything else floats on top of it -->
+  <main><div id="map" aria-label="Map"></div></main>
 
-    <section id="saved">
-      <h2>Saved locations</h2>
-      <ul id="saved-list" class="choices"></ul>
-    </section>
+  <div id="controls">
+    <!-- The green road sign shows what is open. It is also the button for opening something else -->
+    <button type="button" id="sign" class="sign" aria-expanded="false" aria-controls="locations">
+      <span id="sign-name">Transit System</span>
+      <span id="sign-detail">Choose a location to begin</span>
+    </button>
 
-    <div id="views" class="switch" role="group" aria-label="What to show" hidden>
-      <button type="button" value="places" aria-pressed="true">Places</button>
-      <button type="button" value="demand" aria-pressed="false">People</button>
-      <button type="button" value="network" aria-pressed="false">Routes</button>
+    <div id="modes" class="switch plate" role="group" aria-label="Mode" hidden>
+      <button type="button" value="watch" aria-pressed="true">Watch</button>
+      <button type="button" value="edit" aria-pressed="false">Edit</button>
     </div>
 
-    <section id="network" hidden>
-      <div id="route-list-view">
-        <label for="network-choice">Network</label>
-        <select id="network-choice"></select>
+    <div id="tools" class="plate" hidden>
+      <button type="button" id="undo" class="edit-only">Undo</button>
+      <button type="button" class="watch-only" data-drawer="buildings">Map</button>
+      <button type="button" class="watch-only" data-drawer="people">People</button>
+      <button type="button" class="watch-only" data-drawer="results">Results</button>
+      <button type="button" data-drawer="settings">Settings</button>
+    </div>
+
+    <!-- ================ left: locations and plans ================ -->
+    <aside id="locations" class="drawer left plate" aria-label="Locations and plans" hidden>
+      <section id="plans">
+        <h2>Plans for <span id="plans-for"></span></h2>
+        <ul id="plan-list" class="choices"></ul>
         <div class="links">
-          <button type="button" id="new-network" class="link">New</button>
-          <button type="button" id="copy-network" class="link">Copy</button>
-          <button type="button" id="rename-network" class="link">Rename</button>
-          <button type="button" id="delete-network" class="link">Delete</button>
+          <button type="button" id="new-plan" class="link">New</button>
+          <button type="button" id="copy-plan" class="link">Copy</button>
+          <button type="button" id="rename-plan" class="link">Rename</button>
+          <button type="button" id="delete-plan" class="link">Delete</button>
         </div>
-        <form id="network-form" hidden></form>
+        <form id="plan-form" class="card" hidden></form>
+      </section>
 
-        <h2 class="second">Routes</h2>
-        <p id="no-routes" class="hint">There are no routes yet. Press New route, then click the map to place its stops.</p>
-        <ul id="route-list" class="choices"></ul>
-        <p id="network-summary" class="hint"></p>
-        <button type="button" id="new-route" class="main-action">New route</button>
+      <section id="saved">
+        <h2>Saved locations</h2>
+        <ul id="saved-list" class="choices"></ul>
+      </section>
 
-        <div id="stop-details" class="card" hidden>
-          <div class="title-row"><label for="stop-name">Stop</label><button type="button" id="close-stop" class="link">Close</button></div>
-          <input id="stop-name" maxlength="60">
-          <p id="stop-routes"></p>
-          <p class="hint">Drag it on the map to move it for every route. Drop it on another stop to join them.</p>
-        </div>
-      </div>
+      <section>
+        <h2>Add a location</h2>
+        <form id="search-form" class="row">
+          <input id="search-text" type="search" aria-label="Place name" placeholder="Town, city or address" required>
+          <button>Search</button>
+        </form>
+        <ul id="search-results" class="choices"></ul>
+        <div id="pick-start" class="or">or <button type="button" id="pick-on-map">Pick on the map</button></div>
+        <p id="pick-hint" class="hint" hidden>Move the map, then click the middle of the area you want. <button type="button" id="stop-picking" class="link">Back to the location</button></p>
 
-      <div id="route-editor" hidden>
-        <div class="title-row"><h2 id="route-badge"></h2><button type="button" id="done" class="main-action">Done</button></div>
-        <p id="edit-hint" class="card"></p>
-        <ol id="stop-list"></ol>
-        <ul id="route-facts" class="figures"></ul>
+        <form id="new-location" hidden>
+          <label for="new-name">Name</label>
+          <input id="new-name" maxlength="60" required>
+          <label for="radius">Radius <output id="radius-text" for="radius"></output></label>
+          <input id="radius" type="range" step="500">
+          <p id="radius-warning" class="warning" hidden></p>
+          <div class="row">
+            <button type="button" id="check-size">Check size</button>
+            <button type="submit" id="download" class="main-action">Download</button>
+            <button type="button" id="cancel" class="plain">Cancel</button>
+          </div>
+        </form>
+      </section>
+    </aside>
 
-        <label for="route-name">Name or number</label>
-        <input id="route-name" maxlength="30">
-        <div id="route-colors" class="row" role="group" aria-label="Colour"></div>
-        <div id="route-shape" class="switch" role="group" aria-label="Direction">
-          <button type="button" value="there_and_back">There and back</button>
-          <button type="button" value="loop">Loop</button>
-        </div>
-        <div class="row times">
-          <div><label for="first">First</label><input id="first" type="time"></div>
-          <div><label for="last">Last</label><input id="last" type="time"></div>
-          <div><label for="every">Minutes between departures</label><input id="every" type="number" min="1" max="240"></div>
-        </div>
-        <button type="button" id="delete-route">Delete route</button>
-      </div>
-      <button type="button" id="undo" disabled>Undo</button>
+    <!-- ================ left: what was clicked on the map ================ -->
+    <aside id="card" class="plate" aria-live="polite" hidden></aside>
 
-      <div id="results" hidden>
-        <h2 class="second">Who uses it</h2>
-        <p><strong id="riders"></strong> <span id="riders-share"></span></p>
-        <div id="result-warnings"></div>
-        <div id="result-view" class="switch" role="group" aria-label="Show on the map">
-          <button type="button" value="routes">Routes</button>
-          <button type="button" value="walking">Walking</button>
-          <button type="button" value="passengers">Passengers</button>
-        </div>
-        <div id="result-key" class="key" hidden></div>
-        <ul id="result-figures" class="figures"></ul>
-        <div id="far-areas-block">
-          <h3>Most people without a stop nearby</h3>
-          <ul id="far-areas" class="figures"></ul>
-        </div>
-        <h3>Journeys through the day</h3>
-        <div id="rider-hours"></div>
-        <div class="hour-labels" aria-hidden="true"><span>00:00</span><span>06:00</span><span>12:00</span><span>18:00</span><span>24:00</span></div>
-        <details>
-          <summary>Journeys by purpose, and who can drive</summary>
-          <ul id="riders-by-purpose" class="figures"></ul>
-          <label for="can-drive">People who could go by car <output id="can-drive-text" for="can-drive"></output></label>
-          <input id="can-drive" type="range" min="0" max="100" step="5">
-        </details>
-      </div>
-    </section>
+    <!-- ================ right: one drawer at a time ================ -->
+    <aside id="buildings" class="drawer right plate" aria-label="Map" hidden>
+      <h2>Buildings by purpose</h2>
+      <div id="category-list"></div>
+      <h2>Show on the map</h2>
+      <div id="overlay-list"></div>
+      <button type="button" id="download-again">Download again</button>
+    </aside>
 
-    <section id="demand" hidden>
+    <aside id="people" class="drawer right plate" aria-label="People" hidden>
       <p id="demand-summary"></p>
       <div id="demand-warnings"></div>
 
-      <h2 class="second">Show on the map</h2>
+      <h2>Show on the map</h2>
       <div id="demand-view" class="switch" role="group" aria-label="Show on the map">
         <button type="button" value="living">Homes</button>
         <button type="button" value="setting_off">Setting off</button>
@@ -123,7 +109,7 @@
       <div class="hour-labels" aria-hidden="true"><span>00:00</span><span>06:00</span><span>12:00</span><span>18:00</span><span>24:00</span></div>
 
       <p id="zone-hint" class="hint">Click an area on the map to see where its people go.</p>
-      <div id="zone" hidden>
+      <div id="zone" class="card" hidden>
         <div class="title-row"><h2 id="zone-name"></h2><button type="button" id="close-zone" class="link">Close</button></div>
         <p id="zone-facts"></p>
         <p id="zone-people"></p>
@@ -132,61 +118,114 @@
         <ul id="zone-connections" class="figures"></ul>
       </div>
 
-      <h2 class="second">Coming and going</h2>
-      <p class="hint">Each is a percentage of the residents, so 300% means three visitors for every resident.</p>
-      <div id="flows"></div>
+      <h2>Trips by purpose</h2>
+      <ul id="purposes" class="figures"></ul>
+      <h2>Who lives here</h2>
+      <ul id="groups" class="figures"></ul>
+    </aside>
 
-      <details>
-        <summary>Trips by purpose, and who lives here</summary>
-        <h3>Trips on this day</h3>
-        <ul id="purposes" class="figures"></ul>
-        <h3>Residents</h3>
-        <ul id="groups" class="figures"></ul>
-      </details>
-    </section>
+    <aside id="results" class="drawer right plate" aria-label="Results" hidden>
+      <p><strong id="riders"></strong> <span id="riders-share"></span></p>
+      <div id="result-warnings"></div>
 
-    <section id="layers" hidden>
-      <h2>Buildings by purpose</h2>
-      <div id="category-list"></div>
-      <h2 class="second">Show on the map</h2>
-      <div id="overlay-list"></div>
-      <button type="button" id="download-again">Download again</button>
-    </section>
+      <h2>Show on the map</h2>
+      <div id="result-view" class="switch" role="group" aria-label="Show on the map">
+        <button type="button" value="routes">Routes</button>
+        <button type="button" value="walking">Walking</button>
+        <button type="button" value="passengers">Passengers</button>
+      </div>
+      <div id="result-key" class="key" hidden></div>
 
-    <section>
-      <h2>Add a location</h2>
-      <form id="search-form" class="row">
-        <input id="search-text" type="search" aria-label="Place name" placeholder="Town, city or address" required>
-        <button>Search</button>
-      </form>
-      <ul id="search-results" class="choices"></ul>
-      <div id="pick-start" class="or">or <button type="button" id="pick-on-map">Pick on the map</button></div>
-      <p id="pick-hint" class="hint" hidden>Move the map, then click the middle of the area you want. <button type="button" id="stop-picking" class="link">Back to the location</button></p>
+      <h2>Money for one day</h2>
+      <ul id="money-figures" class="figures"></ul>
+      <div id="route-results-block">
+        <h2>Routes</h2>
+        <table id="route-results">
+          <thead><tr><th>Route</th><th>Passengers</th><th>Fares</th><th>Cost</th></tr></thead>
+          <tbody></tbody>
+        </table>
+      </div>
+      <h2>Journeys</h2>
+      <ul id="journey-figures" class="figures"></ul>
+      <h2>Journeys through the day</h2>
+      <div id="rider-hours"></div>
+      <div class="hour-labels" aria-hidden="true"><span>00:00</span><span>06:00</span><span>12:00</span><span>18:00</span><span>24:00</span></div>
+      <h2>Reaching a stop</h2>
+      <ul id="reach-figures" class="figures"></ul>
+      <div id="far-areas-block">
+        <h3>Most people without a stop nearby</h3>
+        <ul id="far-areas" class="figures"></ul>
+      </div>
+      <h2>Journeys by purpose</h2>
+      <ul id="riders-by-purpose" class="figures"></ul>
+    </aside>
 
-      <form id="new-location" hidden>
-        <label for="new-name">Name</label>
-        <input id="new-name" maxlength="60" required>
-        <label for="radius">Radius <output id="radius-text" for="radius"></output></label>
-        <input id="radius" type="range" step="500">
-        <p id="radius-warning" class="warning" hidden></p>
-        <div class="row">
-          <button type="button" id="check-size">Check size</button>
-          <button type="submit" id="download" class="main-action">Download</button>
-          <button type="button" id="cancel" class="plain">Cancel</button>
+    <aside id="settings" class="drawer right plate" aria-label="Settings" hidden>
+      <div id="settings-page" class="switch" role="group" aria-label="Settings">
+        <button type="button" value="custom" aria-pressed="true">Custom</button>
+        <button type="button" value="advanced" aria-pressed="false">Advanced</button>
+        <button type="button" value="garage" aria-pressed="false">Garage</button>
+      </div>
+      <p id="fitted-warning" class="warning" hidden>You've changed how people make choices. The usual values were matched to Kilkenny's real passenger numbers, so results may be less realistic.</p>
+      <div id="settings-lists">
+        <h2 id="plan-settings-title"></h2>
+        <div id="plan-settings"></div>
+        <h2 id="place-settings-title"></h2>
+        <div id="place-settings"></div>
+        <div id="flows-block">
+          <h3>Coming and going each day</h3>
+          <p class="hint">Each is a percentage of the residents, so 300% means three visitors for every resident.</p>
+          <div id="flows"></div>
         </div>
-      </form>
-    </section>
+      </div>
+      <div id="garage" hidden></div>
+    </aside>
 
-    <p id="status" role="status" hidden></p>
-  </aside>
+    <!-- ================ bottom ================ -->
+    <div id="bottom">
+      <p id="status" role="status" hidden><span id="status-text"></span><button type="button" id="close-status" aria-label="Close this message">×</button></p>
 
-  <main>
-    <div id="map" aria-label="Map"></div>
+      <div id="watch-bar" class="bar plate" hidden>
+        <div id="watch-routes" class="badges"></div>
+        <p id="headline"></p>
+      </div>
+
+      <div id="edit-bar" class="bar plate" hidden>
+        <div id="choose-route">
+          <div id="edit-routes" class="badges"></div>
+          <p id="choose-hint"></p>
+          <button type="button" id="new-route" class="main-action">New route</button>
+        </div>
+        <div id="route-editor" hidden>
+          <div id="route-fields">
+            <div><label for="route-name">Route</label><input id="route-name" maxlength="30"></div>
+            <div><label for="route-vehicle">Vehicle</label><select id="route-vehicle"></select></div>
+            <div><label for="every">Every (min)</label><input id="every" type="number" min="1" max="240"></div>
+            <div><label for="first">First</label><input id="first" type="time"></div>
+            <div><label for="last">Last</label><input id="last" type="time"></div>
+            <div id="route-shape-field"><span class="label" id="shape-label">Direction</span>
+              <div id="route-shape" class="switch" role="group" aria-labelledby="shape-label">
+                <button type="button" value="there_and_back">There and back</button>
+                <button type="button" value="loop">Loop</button>
+              </div>
+            </div>
+            <div><span class="label" id="color-label">Colour</span><div id="route-colors" role="group" aria-labelledby="color-label"></div></div>
+            <div class="actions">
+              <button type="button" id="show-stops"></button>
+              <button type="button" id="delete-route">Delete</button>
+              <button type="button" id="done" class="main-action">Done</button>
+            </div>
+          </div>
+          <p><span id="edit-hint"></span> <strong id="effect"></strong></p>
+        </div>
+      </div>
+    </div>
+
     <div id="old-location" class="warning" hidden>
       <p>This location was saved by an older version, so its buildings, rivers and railways are missing.</p>
       <button type="button" id="update-location">Download it again</button>
     </div>
-  </main>
+  </div>
 
   <script type="module" src="/static/js/main.js"></script>
 </body>

@@ -53,17 +53,18 @@ export function addNetworkLayers() {
   }, paint: { "text-color": INK, "text-halo-color": "white", "text-halo-width": 1.8, "text-opacity": ["case", ["get", "faded"], 0.4, 1] } }, onTop);
 }
 
-// Draw everything. `editing` is the id of the route being changed, and `selected` a stop id.
-export function drawNetwork({ network, lines, real_stops }, editing, selected) {
+// Draw everything. `editing` is the id of the route being changed, `highlighted` one that is
+// only being looked at, and `stop` the id of the chosen stop.
+export function drawNetwork({ network, lines, real_stops }, { editing, highlighted, stop }) {
   const routes = new Map(network.routes.map((route) => [route.id, route]));
-  const edited = routes.get(editing);
+  const edited = routes.get(editing), standsOut = edited ?? routes.get(highlighted);
   const set = (id, features) => map.getSource(id).setData(collection(features));
 
-  // The route being edited is drawn last, so it is on top.
-  const ordered = [...lines].sort((a, b) => (a.route === editing) - (b.route === editing));
+  // The route that stands out is drawn last, so it is on top.
+  const ordered = [...lines].sort((a, b) => (a.route === standsOut?.id) - (b.route === standsOut?.id));
   set("routes", ordered.flatMap(({ route, side, pieces }) => pieces.map(({ points, both_ways, backwards }) =>
     feature("LineString", points.map(flip), {
-      route, side, both_ways, backwards, color: routes.get(route).color, faded: Boolean(edited) && route !== editing,
+      route, side, both_ways, backwards, color: routes.get(route).color, faded: Boolean(standsOut) && route !== standsOut.id,
     }))));
   set("route-legs", lines.filter(({ route }) => route === editing).flatMap(({ legs }) => legs.map(({ start, end, points }, leg) =>
     feature("LineString", points.map(flip), { leg, start, end }))));
@@ -72,7 +73,7 @@ export function drawNetwork({ network, lines, real_stops }, editing, selected) {
 
   const uses = (id) => network.routes.filter((route) => route.stops.includes(id)).length;
   set("network-stops", network.stops.map(({ id, name, lat, lon }) => feature("Point", [lon, lat], {
-    id, name, shared: uses(id) > 1, selected: id === selected, faded: Boolean(edited) && !edited.stops.includes(id),
+    id, name, shared: uses(id) > 1, selected: id === stop, faded: Boolean(standsOut) && !standsOut.stops.includes(id),
   })));
   set("real-stops", real_stops.map(({ name, lat, lon }) => feature("Point", [lon, lat], { name })));
 }
@@ -96,16 +97,18 @@ function hit({ x, y }, layers) {
 }
 
 // actions: click(what, point) and drop(what, point), where `what` is null for empty ground.
-export function onNetworkPointer({ click, drop }) {
+// canDrag() says whether things can be moved at the moment.
+export function onNetworkPointer({ click, drop, canDrag }) {
   onNetworkEvent("click", (event) => click(hit(event.point, [...HANDLES, "routes"]), toPoint(event)));
 
   onNetworkEvent("mousemove", ({ point }) => {
-    map.getCanvas().style.cursor = hit(point, HANDLES) ? "grab" : "";
+    map.getCanvas().style.cursor = canDrag() ? (hit(point, HANDLES) ? "grab" : "")
+      : hit(point, ["network-stops", "routes"]) ? "pointer" : "";
   });
 
   for (const [press, move, release] of [["mousedown", "mousemove", "mouseup"], ["touchstart", "touchmove", "touchend"]]) {
     onNetworkEvent(press, (event) => {
-      if (event.points?.length > 1) return;       // two fingers are zooming
+      if (!canDrag() || event.points?.length > 1) return;       // two fingers are zooming
       const what = hit(event.point, HANDLES);
       if (!what) return;
       event.preventDefault();                     // move this, not the map

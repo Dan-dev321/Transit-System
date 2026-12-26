@@ -9,7 +9,9 @@ from dataclasses import dataclass
 from transit.location import Location
 from transit.modes import MODES, Mode
 from transit.network import LOOP, Network, Route
-from transit.road_paths import Path, RoadPaths
+from transit.road_paths import Pace, Path, RoadPaths
+from transit.settings import make_rules
+from transit.vehicles import VehicleType
 
 # What a mode runs on -> the class that finds paths for it.
 PATHFINDERS = {"roads": RoadPaths}
@@ -38,6 +40,7 @@ class Line:
     """A route with its path filled in. `back` is empty for a loop."""
     route: Route
     mode: Mode
+    vehicle: VehicleType
     out: list[Leg]
     back: list[Leg]
 
@@ -65,21 +68,23 @@ class Pathfinders:
         return self._made[runs_on]
 
 
-def trace(route: Route, network: Network, pathfinders: Pathfinders) -> Line:
+def trace(route: Route, network: Network, pathfinders: Pathfinders, rules=make_rules()) -> Line:
     """Find the way along the whole route, in both directions."""
-    mode = MODES[route.mode]
+    vehicle = network.vehicle(route)
+    mode = MODES[vehicle.mode]
+    pace = Pace(vehicle.top_speed_kph, mode.share_of_limit * (rules.traffic if mode.in_traffic else 1))
     detours = {(d.start, d.end): d.points for d in route.detours}
     pairs = [(start, end, detours.get((start, end), [])) for start, end in route.pairs()]
     # The way back visits everything in reverse, but finds its own way because of
     # one-way streets.
     reverse = [] if route.shape == LOOP else [(end, start, points[::-1]) for start, end, points in reversed(pairs)]
-    return Line(route, mode, _one_way(pairs, network, mode, pathfinders), _one_way(reverse, network, mode, pathfinders))
+    finder = pathfinders[mode.runs_on]
+    return Line(route, mode, vehicle, _one_way(pairs, network, pace, finder), _one_way(reverse, network, pace, finder))
 
 
-def _one_way(pairs: list, network: Network, mode: Mode, pathfinders: Pathfinders) -> list[Leg]:
+def _one_way(pairs: list, network: Network, pace: Pace, finder) -> list[Leg]:
     if not pairs:
         return []
-    finder = pathfinders[mode.runs_on]
     legs, arrived_by = [], None
     here = finder.positions(network.stop(pairs[0][0]).point)
     for start, end, detour in pairs:
@@ -87,14 +92,14 @@ def _one_way(pairs: list, network: Network, mode: Mode, pathfinders: Pathfinders
         targets.append(finder.positions(network.stop(end).point))
         paths = []
         for target in targets:
-            path = finder.find(here, target, mode, arrived_by)
+            path = finder.find(here, target, pace, arrived_by)
             paths.append(path)
             here, arrived_by = [finder.ends_at(path)], path.pieces[-1]      # carry on from exactly there
         legs.append(Leg(start, end, paths))
     return legs
 
 
-def make_timetable(line: Line) -> Timetable:
+def make_timetable(line: Line, rules=make_rules()) -> Timetable:
     """How long the route takes, and how many vehicles it needs.
 
     If a round trip takes 50 minutes and one leaves every 15, the first vehicle isn't
@@ -102,10 +107,10 @@ def make_timetable(line: Line) -> Timetable:
     rounded up, which is 4 vehicles.
     """
     def minutes(legs: list[Leg]) -> float:
-        return sum(leg.seconds + line.mode.seconds_at_stop for leg in legs) / 60
+        return sum(leg.seconds + line.vehicle.seconds_at_stop for leg in legs) / 60
 
     out, back = minutes(line.out), minutes(line.back)
-    breaks = sum(max(line.mode.shortest_break_min, BREAK_SHARE * journey) for journey in (out, back) if journey > 0)
+    breaks = sum(max(rules.shortest_break, BREAK_SHARE * journey) for journey in (out, back) if journey > 0)
     round_trip = out + back + breaks
     route = line.route
     departures = (route.last - route.first) // route.every + 1 if line.out else 0

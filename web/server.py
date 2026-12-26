@@ -3,13 +3,13 @@
 Each function below answers one address. There should be no transit logic here:
 if a calculation is needed, it belongs in the transit package.
 """
-import math
 import mimetypes
+from dataclasses import asdict
 from functools import lru_cache
 
 from flask import Flask, jsonify, request, send_file
 
-from transit import area_size, assumptions, openstreetmap, storage
+from transit import area_size, openstreetmap, settings as rulebook, storage
 from transit.coming_and_going import MOST_PERCENT, Settings
 from transit.demand import count_people, work_out_demand
 from transit.demand_report import describe_zone, summarise
@@ -23,7 +23,7 @@ from transit.passengers_report import describe_passengers
 
 # Must match VERSION in static/js/api.js. If an old copy of this server is still running
 # after an update, the page notices the difference and says so.
-VERSION = 8
+VERSION = 9
 
 # Some Windows computers have these set wrongly, and browsers then refuse to run them.
 mimetypes.add_type("text/javascript", ".js")
@@ -46,7 +46,8 @@ def create_app(locations_folder=storage.LOCATIONS_FOLDER) -> Flask:
         return jsonify(version=VERSION, location_format=FORMAT,
                        min_radius_m=area_size.MIN_RADIUS_M,
                        max_radius_m=area_size.MAX_RADIUS_M,
-                       large_radius_m=area_size.LARGE_RADIUS_M)
+                       large_radius_m=area_size.LARGE_RADIUS_M,
+                       adjustable=[asdict(setting) for setting in rulebook.SETTINGS])
 
     # ------------------------------------------------ saved locations
 
@@ -100,17 +101,31 @@ def create_app(locations_folder=storage.LOCATIONS_FOLDER) -> Flask:
 
     # ------------------------------------------------ travel demand
 
+    def current_rules(location_id, network=None):
+        """Every setting, using this place's changes and this network's."""
+        place = storage.load_settings(location_id, locations_folder).changed
+        return rulebook.make_rules(place, network.settings if network else None)
+
     def current_demand(location_id):
-        people = _count_people(location_id, locations_folder, last_changed(location_id))
-        return work_out_demand(people, storage.load_settings(location_id, locations_folder))
+        settings = storage.load_settings(location_id, locations_folder)
+        people = _count_people(location_id, locations_folder, last_changed(location_id),
+                               current_rules(location_id).people_per_home)
+        return work_out_demand(people, settings)
+
+    @app.get("/api/locations/<location_id>/settings")
+    def get_place_settings(location_id):
+        storage.location_file(location_id, locations_folder)    # 404 if there is no such location
+        return jsonify(asdict(storage.load_settings(location_id, locations_folder)))
+
+    @app.put("/api/locations/<location_id>/settings")
+    def change_place_settings(location_id):
+        old = storage.load_settings(location_id, locations_folder)
+        new = _read_place_settings(old)
+        storage.save_settings(location_id, new, locations_folder)
+        return jsonify(asdict(new))
 
     @app.get("/api/locations/<location_id>/demand")
     def get_demand(location_id):
-        return jsonify(summarise(current_demand(location_id)))
-
-    @app.put("/api/locations/<location_id>/demand/settings")
-    def change_demand(location_id):
-        storage.save_settings(location_id, _read_travel_settings(storage.load_settings(location_id, locations_folder)), locations_folder)
         return jsonify(summarise(current_demand(location_id)))
 
     @app.get("/api/locations/<location_id>/demand/zones/<int:number>")
@@ -127,7 +142,8 @@ def create_app(locations_folder=storage.LOCATIONS_FOLDER) -> Flask:
 
     def save_and_describe(location_id, network_id, network):
         network = tidy(network)
-        description = describe_network(network, pathfinders(location_id))
+        network.settings = rulebook.without_defaults(network.settings)
+        description = describe_network(network, pathfinders(location_id), current_rules(location_id, network))
         storage.save_network(location_id, network_id, network, locations_folder)
         return jsonify(description)
 
@@ -151,7 +167,7 @@ def create_app(locations_folder=storage.LOCATIONS_FOLDER) -> Flask:
     @app.get("/api/locations/<location_id>/networks/<network_id>")
     def get_network(location_id, network_id):
         network = storage.load_network(location_id, network_id, locations_folder)
-        return jsonify(describe_network(network, pathfinders(location_id)))
+        return jsonify(describe_network(network, pathfinders(location_id), current_rules(location_id, network)))
 
     @app.put("/api/locations/<location_id>/networks/<network_id>")
     def change_network(location_id, network_id):
@@ -168,13 +184,11 @@ def create_app(locations_folder=storage.LOCATIONS_FOLDER) -> Flask:
     def get_passengers(location_id, network_id):
         network = storage.load_network(location_id, network_id, locations_folder)
         finders, demand = pathfinders(location_id), current_demand(location_id)
-        can_drive = storage.load_settings(location_id, locations_folder).can_drive
-        if can_drive is None:
-            can_drive = assumptions.CAN_DRIVE
-        lines = [trace(route, network, finders) for route in network.routes]
-        result = count_passengers(demand, network, lines, finders.location, can_drive)
+        rules = current_rules(location_id, network)
+        lines = [trace(route, network, finders, rules) for route in network.routes]
+        result = count_passengers(demand, network, lines, finders.location, rules)
         return jsonify(network={"stops": network.stops},
-                       **describe_passengers(result, demand, network, lines, finders, can_drive))
+                       **describe_passengers(result, demand, network, lines, finders, rules))
 
     @app.delete("/api/locations/<location_id>/networks/<network_id>")
     def delete_network(location_id, network_id):
@@ -219,8 +233,8 @@ def create_app(locations_folder=storage.LOCATIONS_FOLDER) -> Flask:
 # These two are remembered until the file changes, because reading a large location is slow.
 
 @lru_cache(maxsize=3)
-def _count_people(location_id: str, folder, last_changed: int):
-    return count_people(_load_up_to_date(location_id, folder))
+def _count_people(location_id: str, folder, last_changed: int, people_per_home: float):
+    return count_people(_load_up_to_date(location_id, folder), people_per_home=people_per_home)
 
 
 @lru_cache(maxsize=3)
@@ -260,19 +274,25 @@ def _read_point() -> tuple[float, float]:
     return lat, lon
 
 
-def _read_travel_settings(old: Settings) -> Settings:
-    """Read the percentages. None means "estimate for me", and any left out stay as they were."""
-    body = request.get_json(silent=True)
-    if not isinstance(body, dict):
-        raise BadRequest("Send the settings as a set of percentages.")
-    values = {}
-    for name, most in {**MOST_PERCENT, "can_drive": 100}.items():
+def _read_place_settings(old: Settings) -> Settings:
+    """Read the settings that belong to a place. Any left out stay as they were.
+
+    For the three percentages, None means "estimate for me". The rest are in `changed`.
+    """
+    body = _read_body()
+    flows = {}
+    for name, most in MOST_PERCENT.items():
         value = body.get(name, getattr(old, name))
-        if value is not None:
-            if isinstance(value, bool) or not isinstance(value, (int, float)) or not math.isfinite(value) or not 0 <= value <= most:
-                raise BadRequest(f"Choose a percentage from 0 to {most}.")
-        values[name] = value
-    return Settings(**values)
+        if value is not None and not (rulebook.is_number(value) and 0 <= value <= most):
+            raise BadRequest(f"Choose a percentage from 0 to {most}.")
+        flows[name] = value
+    changed = body.get("changed", old.changed)
+    if not isinstance(changed, dict):
+        raise BadRequest("Send the settings as names and numbers.")
+    mistake = rulebook.find_mistake(changed, rulebook.PLACE)
+    if mistake:
+        raise BadRequest(mistake)
+    return Settings(**flows, changed=rulebook.without_defaults(changed))
 
 
 def _read_circle() -> tuple[float, float, float]:

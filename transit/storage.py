@@ -6,9 +6,11 @@ from dataclasses import asdict
 from functools import lru_cache
 from pathlib import Path
 
-from transit.coming_and_going import Settings
+from transit.coming_and_going import MOST_PERCENT, Settings
 from transit.location import Location, Neighbourhood, Place, Road, Scenery, Stop
 from transit.network import Detour, Network, NetworkStop, Route
+from transit.settings import BY_ID
+from transit.vehicles import VehicleType, usual_garage
 
 LOCATIONS_FOLDER = Path(__file__).parent.parent / "data" / "locations"
 
@@ -78,12 +80,18 @@ def save_settings(location_id: str, settings: Settings, folder: Path = LOCATIONS
     location_file(location_id, folder)      # checks that the location exists
     path = _settings_file(location_id, folder)
     path.parent.mkdir(exist_ok=True)
-    path.write_text(json.dumps(asdict(settings)), encoding="utf-8")
+    # The percentages and the changed numbers share one flat file.
+    data = asdict(settings)
+    path.write_text(json.dumps({**data.pop("changed"), **data}), encoding="utf-8")
 
 
 def load_settings(location_id: str, folder: Path = LOCATIONS_FOLDER) -> Settings:
     path = _settings_file(location_id, folder)
-    return Settings(**json.loads(path.read_text(encoding="utf-8"))) if path.exists() else Settings()
+    data = json.loads(path.read_text(encoding="utf-8")) if path.exists() else {}
+    flows = {name: data.pop(name, None) for name in MOST_PERCENT}
+    # Settings that no longer exist, or that aren't set, are left out.
+    changed = {name: value for name, value in data.items() if name in BY_ID and value is not None}
+    return Settings(**flows, changed=changed)
 
 
 def _settings_file(location_id: str, folder: Path) -> Path:
@@ -126,9 +134,14 @@ def delete_network(location_id: str, network_id: str, folder: Path = LOCATIONS_F
 
 def read_network(data: dict) -> Network:
     """Build a Network from plain dictionaries, either from a file or sent by the page."""
-    routes = [Route(**{**route, "detours": [Detour(**detour) for detour in route.get("detours", [])]})
-              for route in data["routes"]]
-    return Network(data["name"], [NetworkStop(**stop) for stop in data["stops"]], routes)
+    routes = []
+    for route in data["routes"]:
+        # Older files said which kind of transport a route used. Its vehicle now says that.
+        kept = {name: value for name, value in route.items() if name != "mode"}
+        routes.append(Route(**{**kept, "detours": [Detour(**detour) for detour in route.get("detours", [])]}))
+    garage = [VehicleType(**vehicle) for vehicle in data["garage"]] if "garage" in data else usual_garage()
+    return Network(data["name"], [NetworkStop(**stop) for stop in data["stops"]], routes, garage,
+                   dict(data.get("settings", {})))
 
 
 def _write_network(path: Path, network: Network) -> None:

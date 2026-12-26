@@ -1,7 +1,7 @@
 """Every rough guess about people and buildings, in one place.
 
-Change the numbers here to suit another country, or replace them as real figures
-become available. docs/stage-2-demand.md says where each one comes from.
+These are the starting values. Those listed in settings.py can also be changed on the
+Settings page. Replace the rest here as real figures become available. docs/stage-2-demand.md says where each one comes from.
 """
 from transit.land_use import EDUCATION, HEALTH, INDUSTRY, LEISURE, OFFICE, SHOP, TRANSPORT
 
@@ -76,7 +76,7 @@ WALKING_FEELS = 1.5
 WAITING_FEELS = 2.0
 
 # Extra minutes that each choice feels like it costs, whatever the distance.
-TRANSIT_FEELS_MIN = 25          # planning around a timetable, paying, and the risk of delays
+TRANSIT_FEELS_MIN = 19          # planning around a timetable, and the risk of delays
 BOARDING_FEELS_MIN = 5          # for each vehicle, so every change adds this again
 PARKING_FEELS_MIN = 6           # walking to and from the car, finding a space, and paying
 NO_CAR_FEELS_MIN = 20           # for a taxi, a bicycle or asking for a lift
@@ -85,6 +85,22 @@ NO_CAR_FEELS_MIN = 20           # for a taxi, a bicycle or asking for a lift
 # option that feels 10 minutes quicker is chosen about 1.8 times as often.
 # This and TRANSIT_FEELS_MIN were set by comparing with Kilkenny's real buses.
 SENSITIVITY = 0.06
+
+# ---------------------------------------------------------------- money, in euros
+
+# Kilkenny's Leap card fares: transportforireland.ie/kilkenny-city-services
+FARE = 1.50
+STUDENT_FARE = 50               # percentage of the full fare
+RETIRED_FARE = 0                # they travel free in Ireland
+
+DRIVER_COST = 45                # for each hour a vehicle is on the road, with other staff
+FUEL_PRICE = 1.70               # a litre
+CAR_LITRES_PER_100KM = 7
+
+# What people would pay to save an hour. It turns prices into minutes.
+VALUE_OF_TIME = 10
+
+# ---------------------------------------------------------------- how far people will go
 
 LONGEST_WALK_MIN = 12           # to a stop, or from one
 LONGEST_CHANGE_MIN = 5          # walking between two stops to change

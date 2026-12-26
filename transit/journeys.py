@@ -16,6 +16,7 @@ from transit import assumptions as guess
 from transit.geometry import to_metres
 from transit.lines import Line
 from transit.network import LOOP
+from transit.settings import make_rules
 
 METRES_PER_MIN = guess.WALKING_KPH * 1000 / 60 / guess.DETOUR      # in a straight line
 
@@ -69,15 +70,16 @@ def make_services(lines: list[Line], stop_number: dict[str, int]) -> list[Servic
                 calls = [legs[0].start] + [leg.end for leg in legs]
                 services.append(Service(
                     i, going_back, [stop_number[s] for s in (calls[:-1] if is_loop else calls)],
-                    [(leg.seconds + line.mode.seconds_at_stop) / 60 for leg in legs], is_loop))
+                    [(leg.seconds + line.vehicle.seconds_at_stop) / 60 for leg in legs], is_loop))
     return services
 
 
 class Journeys:
     """Everything about travelling on a network while each route runs equally often."""
 
-    def __init__(self, services: list[Service], departures: list[float], positions: np.ndarray):
+    def __init__(self, services: list[Service], departures: list[float], positions: np.ndarray, rules=make_rules()):
         """`departures` is how many times each service runs in one hour."""
+        self.rules = rules
         self.services = services
         self.departures = departures
         self.count = len(positions)
@@ -88,7 +90,7 @@ class Journeys:
                     self.calls_at[stop].append((s, call))
 
         apart = np.linalg.norm(positions[:, None] - positions[None, :], axis=2) / METRES_PER_MIN
-        self.change_walk = np.where(apart <= guess.LONGEST_CHANGE_MIN, apart * guess.WALKING_FEELS, np.inf)
+        self.change_walk = np.where(apart <= guess.LONGEST_CHANGE_MIN, apart * rules.walking_feels, np.inf)
 
         # Work backwards. With no more vehicles, people must already be where they are
         # going. With one more, they can catch anything that leads to such a stop, and so on.
@@ -137,9 +139,9 @@ class Journeys:
         wait_min = np.zeros((self.count, self.count))
         shares = [np.zeros((0, self.count))] * self.count
         for stop, calls in self.calls_at.items():
-            options = np.array([on_vehicle[s][call] for s, call in calls]) + guess.BOARDING_FEELS_MIN
+            options = np.array([on_vehicle[s][call] for s, call in calls]) + self.rules.boarding_feels
             per_minute = np.array([self.departures[s] / 60 for s, _ in calls])
-            time[stop], shares[stop], wait_min[stop] = _choose_routes(options, per_minute)
+            time[stop], shares[stop], wait_min[stop] = _choose_routes(options, per_minute, self.rules.waiting_feels)
         return Strategy(time, shares, wait_min, gets_off, walks_to)
 
     def load(self, people: np.ndarray, lines: int) -> Loads:
@@ -181,7 +183,8 @@ class Journeys:
         return loads
 
 
-def _choose_routes(options: np.ndarray, per_minute: np.ndarray) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+def _choose_routes(options: np.ndarray, per_minute: np.ndarray,
+                   waiting_feels: float = guess.WAITING_FEELS) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
     """Decide which routes are worth taking at one stop, for each destination.
 
     options[route, destination] is how long the journey feels once on board. Start with
@@ -193,7 +196,7 @@ def _choose_routes(options: np.ndarray, per_minute: np.ndarray) -> tuple[np.ndar
     """
     order = np.argsort(options, axis=0)
     columns = np.arange(options.shape[1])
-    longest = guess.LONGEST_WAIT_MIN * guess.WAITING_FEELS
+    longest = guess.LONGEST_WAIT_MIN * waiting_feels
     best = np.full(options.shape[1], np.inf)
     total_rate, weighted = np.zeros(options.shape[1]), np.zeros(options.shape[1])
     taken = np.zeros(options.shape, dtype=bool)
@@ -205,7 +208,7 @@ def _choose_routes(options: np.ndarray, per_minute: np.ndarray) -> tuple[np.ndar
         weighted = np.where(helps, weighted + rate * np.where(helps, time, 0), weighted)
         # Turning up at random, the average wait is half the gap between departures.
         with np.errstate(divide="ignore", invalid="ignore"):
-            wait = np.minimum(0.5 / total_rate * guess.WAITING_FEELS, longest)
+            wait = np.minimum(0.5 / total_rate * waiting_feels, longest)
             best = np.where(helps, wait + weighted / total_rate, best)
     rates = taken * per_minute[:, None]
     total = rates.sum(axis=0)
@@ -229,22 +232,23 @@ class DoorToDoor:
 class Access:
     """Which stops can be walked to from each zone."""
     minutes: np.ndarray                                 # [zone, stop]
+    longest_walk: float = guess.LONGEST_WALK_MIN
     nearby: list[np.ndarray] = field(default_factory=list)
 
     def __post_init__(self):
-        self.nearby = [np.flatnonzero(row <= guess.LONGEST_WALK_MIN) for row in self.minutes]
+        self.nearby = [np.flatnonzero(row <= self.longest_walk) for row in self.minutes]
 
 
-def walk_to_stops(places: list, stops: np.ndarray, centre) -> Access:
+def walk_to_stops(places: list, stops: np.ndarray, centre, longest_walk: float = guess.LONGEST_WALK_MIN) -> Access:
     """`places` can be anything with a lat and lon."""
     positions = np.array([to_metres((p.lat, p.lon), centre) for p in places]).reshape(-1, 2)
-    return Access(np.linalg.norm(positions[:, None] - stops[None, :], axis=2) / METRES_PER_MIN)
+    return Access(np.linalg.norm(positions[:, None] - stops[None, :], axis=2) / METRES_PER_MIN, longest_walk)
 
 
-def door_to_door(access: Access, time: np.ndarray) -> DoorToDoor:
+def door_to_door(access: Access, time: np.ndarray, walking_feels: float = guess.WALKING_FEELS) -> DoorToDoor:
     """Add the walk at each end, choosing the best pair of stops for every journey."""
     zones, stops = access.minutes.shape
-    feels = access.minutes * guess.WALKING_FEELS
+    feels = access.minutes * walking_feels
 
     # The best stop to start from, for each zone and final stop.
     to_stop = np.full((zones, stops), np.inf)

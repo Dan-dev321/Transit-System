@@ -7,7 +7,7 @@ There are three numbers, each a percentage of the residents:
 
 Any of them can be set by hand. Those that aren't are estimated here.
 """
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 
 from transit import assumptions as guess
 from transit.day_types import LEISURE_TRIPS, SHOPPING, STUDY, WORK
@@ -17,11 +17,11 @@ MOST_PERCENT = {"work_in": 100, "visitors": 500, "leaving": 100}
 
 @dataclass
 class Settings:
-    """The person's own numbers. None means "estimate for me"."""
+    """The person's own numbers for a place. None means "estimate for me"."""
     work_in: float | None = None
     visitors: float | None = None
     leaving: float | None = None
-    can_drive: float | None = None      # used in choices.py
+    changed: dict[str, float] = field(default_factory=dict)     # anything else, see settings.py
 
 
 @dataclass

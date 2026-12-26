@@ -52,6 +52,8 @@ For shopping, that is the end of it: a busy shop can always take more. Work and 
 
 ### 4. Coming and going
 
+You can set these three numbers yourself under **Settings**.
+
 | Slider | Estimate |
 |---|---|
 | Coming in to work or study | Jobs and school places here that residents don't fill |
@@ -75,7 +77,7 @@ For the 3 km circle around Kilkenny it estimates about 30,500 residents. The 202
 The weakest parts are:
 - **Visitors.** A map shows how many shops there are, not how popular they are.
 - **Jobs.** Floor area is a poor guide in large, half-empty or automated buildings.
-- **Undescribed buildings.** Grey buildings on the Places tab count as empty.
+- **Undescribed buildings.** Grey buildings on the **Map** view count as empty.
 - **Overnight visitors.** Everyone from outside arrives and leaves on the same day.
 
 ## Where the numbers come from

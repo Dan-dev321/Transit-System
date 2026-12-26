@@ -14,9 +14,11 @@ from transit.network import (
     COLORS, LOOP, Detour, Network, NetworkStop, Route, count_shared, find_mistakes, move_stop, real_stops, stop_at, tidy,
 )
 from transit.network_report import describe_network
-from transit.road_paths import Path, Piece, Position, RoadPaths
+from transit.road_paths import Pace, Path, Piece, Position, RoadPaths
+from transit.vehicles import VehicleType
 from web.server import create_app
 
+BUS_PACE = Pace(80, BUS.share_of_limit)
 NORTH, EAST = 1 / 111_195, 1 / 67_460       # one metre, in degrees
 
 
@@ -84,7 +86,7 @@ def test_the_quickest_way_is_found():
 
         def at_junction(j):
             return [Position(i, 0.0 if r.start == j else r.length_m) for i, r in enumerate(finder.roads) if j in (r.start, r.end)]
-        assert finder.find(at_junction(0), at_junction(5), BUS).seconds == pytest.approx(best, rel=0.001)
+        assert finder.find(at_junction(0), at_junction(5), BUS_PACE).seconds == pytest.approx(best, rel=0.001)
 
 
 def test_one_way_streets_send_the_way_back_another_way():
@@ -109,8 +111,8 @@ def test_buses_do_not_turn_round_in_the_road():
     finder = RoadPaths(grid())
     b, c = finder.positions(at(100, 0), True), finder.positions(at(0, 100), True)
     eastwards = Piece(b[0].road, 0, b[0].along)
-    assert finder.find(b, c, BUS).metres == pytest.approx(200, abs=1)
-    assert finder.find(b, c, BUS, arrived_by=eastwards).pieces[0].forwards == eastwards.forwards
+    assert finder.find(b, c, BUS_PACE).metres == pytest.approx(200, abs=1)
+    assert finder.find(b, c, BUS_PACE, arrived_by=eastwards).pieces[0].forwards == eastwards.forwards
 
 
 def test_roads_that_lead_nowhere_are_left_out():
@@ -236,10 +238,10 @@ def test_a_new_mode_only_needs_a_description_and_a_pathfinder(monkeypatch):
         def positions(self, point, only_nearest=False):
             return [point]
 
-        def find(self, starts, ends, mode, arrived_by=None):
+        def find(self, starts, ends, pace, arrived_by=None):
             self.ends.append((starts[0], ends[0]))
             length = distance_m(starts[0], ends[0])
-            return Path((Piece(len(self.ends) - 1, 0, length),), length * 3.6 / mode.top_speed_kph, length)
+            return Path((Piece(len(self.ends) - 1, 0, length),), length * 3.6 / pace.top_speed_kph, length)
 
         def ends_at(self, path):
             return self.ends[path.pieces[-1].road][1]
@@ -248,11 +250,12 @@ def test_a_new_mode_only_needs_a_description_and_a_pathfinder(monkeypatch):
             line = list(self.ends[piece.road])
             return line if piece.forwards else line[::-1]
 
-    tube = Mode("tube", "Tube", "train", "trains", "tunnels", 60, 1, 800, 30, 3, 200, 10, 1500)
+    tube = Mode("tube", "Tube", "train", "trains", "tunnels", share_of_limit=1, in_traffic=False)
     monkeypatch.setitem(modes.MODES, "tube", tube)
     monkeypatch.setitem(lines.PATHFINDERS, "tunnels", Tunnels)
     stops = [stop("a", 0, 0), stop("b", 200, 200), stop("c", 400, 0)]
-    network = network_of(*stops, routes=[route("Bus", ["a", "b"]), route("Tube", ["b", "c"], mode="tube")])
+    network = network_of(*stops, routes=[route("Bus", ["a", "b"]), route("Tube", ["b", "c"], vehicle="train")])
+    network.garage.append(VehicleType("train", "Tube train", 300, 500, 0, 10, 1500, top_speed_kph=60, mode="tube"))
     assert find_mistakes(network) == [] and count_shared(network) == 1      # they share a stop
     bus, underground = describe_network(network, Pathfinders(grid()))["lines"]
     assert bus["metres_out"] == pytest.approx(400, abs=2) and underground["metres_out"] == pytest.approx(283, abs=2)
@@ -290,7 +293,7 @@ def test_making_changing_copying_and_deleting_networks(page, tmp_path):
 
 
 @pytest.mark.parametrize("change", [
-    {"stops": ["s1", "s9"]}, {"stops": ["s1", "s1"]}, {"mode": "rocket"}, {"shape": "square"}, {"every": 0},
+    {"stops": ["s1", "s9"]}, {"stops": ["s1", "s1"]}, {"vehicle": "rocket"}, {"shape": "square"}, {"every": 0},
     {"every": "often"}, {"first": 600, "last": 500}, {"color": "red"}, {"surprise": 1},
 ])
 def test_impossible_routes_are_refused(page, change):

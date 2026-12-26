@@ -8,12 +8,13 @@ from transit.demand import Demand
 from transit.lines import Line, Pathfinders
 from transit.network import Network
 from transit.passengers import Passengers
+from transit.settings import make_rules
 
 MOST_AREAS = 5
 
 
 def describe_passengers(result: Passengers, demand: Demand, network: Network, lines: list[Line],
-                        pathfinders: Pathfinders, can_drive: float) -> dict:
+                        pathfinders: Pathfinders, rules=make_rules()) -> dict:
     residents = np.array(demand.people.neighbourhood_residents)
     walk = result.walk_from_homes
     cost = sum(use.cost for use in result.lines)
@@ -29,23 +30,23 @@ def describe_passengers(result: Passengers, demand: Demand, network: Network, li
         "ride_min": round(result.average_ride_min, 1),
         "vehicles_each": round(result.vehicles_each, 2),
         "cost": round(cost),
+        "income": round(result.income),
         "cost_each": round(cost / result.riders, 2) if result.riders >= 1 else None,
         "boardings": round(boardings),
-        "can_drive": can_drive,
         "warnings": result.warnings,
         "lines": {
             line.route.id: {
                 "boardings": round(use.boardings), "fullest": round(use.fullest), "fullest_hour": use.fullest_hour,
-                "capacity": line.mode.capacity, "cost": round(use.cost),
+                "capacity": line.vehicle.capacity, "cost": round(use.cost), "income": round(use.income),
                 "cost_each": round(use.cost / use.boardings, 2) if use.boardings >= 1 else None,
             } for line, use in zip(lines, result.lines)
         },
         "stops": {stop.id: round(count) for stop, count in zip(network.stops, result.stop_boardings)},
-        "easy_walk_min": guess.EASY_WALK_MIN, "longest_walk_min": guess.LONGEST_WALK_MIN,
+        "easy_walk_min": guess.EASY_WALK_MIN, "longest_walk_min": rules.longest_walk,
         # Rounded up, so that nobody is said to be closer than they are. None means there are no stops.
         "walk_from_homes": [int(np.ceil(minutes)) if np.isfinite(minutes) else None for minutes in walk],
         "easy_walk_percent": _percent(residents[walk <= guess.EASY_WALK_MIN].sum(), residents.sum()),
-        "too_far_percent": _percent(residents[walk > guess.LONGEST_WALK_MIN].sum(), residents.sum()),
+        "too_far_percent": _percent(residents[walk > rules.longest_walk].sum(), residents.sum()),
         "far_areas": _far_areas(demand, residents, walk),
         "loads": _loads_by_road(result, lines, pathfinders),
     }

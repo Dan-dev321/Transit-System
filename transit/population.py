@@ -23,13 +23,14 @@ class Capacity:
 
 # ---------------------------------------------------------------- residents
 
-def estimate_residents(neighbourhoods: list[Neighbourhood], known_population: float | None = None) -> list[float]:
+def estimate_residents(neighbourhoods: list[Neighbourhood], known_population: float | None = None,
+                       people_per_home: float = guess.PEOPLE_PER_HOME) -> list[float]:
     """Residents of each neighbourhood.
 
     If the real population is known, from a census for example, the estimates are
     scaled so that they add up to it.
     """
-    residents = [_homes_in(group) * guess.HOMES_OCCUPIED * guess.PEOPLE_PER_HOME for group in neighbourhoods]
+    residents = [_homes_in(group) * guess.HOMES_OCCUPIED * people_per_home for group in neighbourhoods]
     total = sum(residents)
     if known_population is not None and total > 0:
         residents = [people * known_population / total for people in residents]
