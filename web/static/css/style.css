@@ -164,6 +164,36 @@ fieldset .layer { margin-top: 4px; }
 details { margin-top: 24px; }
 summary { font-weight: 650; cursor: pointer; }
 
+/* ---------- routes ---------- */
+select { font: inherit; width: 100%; padding: 8px 8px 6px; color: inherit; background: var(--field); border: 1px solid transparent; border-bottom-color: var(--ink-soft); border-radius: 4px 4px 0 0; }
+.links { display: flex; gap: 18px; margin-top: 8px; }
+#network-form { margin-top: 12px; padding: 0 12px 12px; background: var(--field); border-radius: 6px; }
+#network-form input { background: white; }
+#network > button, #new-route, #delete-route { margin-top: 12px; }
+#network .card { margin: 14px 0 0; padding: 10px 12px 8px; background: var(--field); border-radius: 6px; }
+#network .card input { background: white; }
+#network .card .title-row { margin: 0; }
+#network .card label { margin: 0 0 4px; }
+#network .card .link { background: none; }
+#stop-routes { display: flex; flex-wrap: wrap; gap: 6px; margin: 10px 0 0; }
+
+.badge, .choices .badge { flex: none; max-width: 150px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 30px; padding: 3px 8px 1px; text-align: center; font-weight: 700; color: white; border-radius: 4px; }
+.choices .badge + span { white-space: normal; text-align: right; }
+
+#stop-list { margin: 12px 0 0; padding: 0; list-style: none; }
+#stop-list li { display: flex; align-items: center; gap: 5px; border-bottom: 1px solid var(--line); }
+#stop-list button { border: 0; font-weight: 500; }
+#stop-list button:first-child { flex: 1; min-width: 0; padding: 7px 4px 5px; text-align: left; overflow-wrap: anywhere; }
+#stop-list button[aria-pressed="true"] { background: var(--sign-yellow); }
+#stop-list .badge { min-width: 0; padding: 2px 5px 0; font-size: 13px; }
+#stop-list .remove { padding: 6px 8px 4px; font-size: 20px; line-height: 1; color: var(--ink-soft); }
+#route-facts { margin-top: 12px; }
+#route-colors { margin: 12px 0 14px; }
+#route-colors button { flex: 1; height: 28px; padding: 0; border: 0; border-radius: 4px; }
+#route-colors [aria-pressed="true"] { box-shadow: 0 0 0 2px white, 0 0 0 4.5px var(--ink); }
+.times { flex-wrap: wrap; row-gap: 0; }
+.times > div { flex: 1 1 45%; min-width: 0; }
+
 /* ---------- map ---------- */
 main { position: relative; min-width: 0; }
 #map { height: 100%; font-family: inherit; }

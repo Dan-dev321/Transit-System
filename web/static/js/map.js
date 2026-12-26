@@ -1,8 +1,9 @@
 // Everything that is drawn on the map.
 //
 // Normally the map shows only the open location, drawn entirely from our own data. It has
-// two views: the places themselves, and the demand for travel (see demand-map.js). While
-// an area is being chosen, it shows a world map to choose from.
+// three views: the places themselves, the demand for travel (see demand-map.js), and the
+// public transport network (see network-map.js). While an area is being chosen, it shows
+// a world map to choose from.
 //
 // MapLibre works with "sources" (the data) and "layers" (how to draw it). Layers are
 // drawn in the order they are added, so later ones appear on top.
@@ -38,15 +39,24 @@ map.addControl(new maplibre.ScaleControl(), "bottom-left");
 const hidden = new Set(OVERLAYS.filter((overlay) => overlay.startsHidden).map((overlay) => overlay.id));
 let openLocation = null;
 let choosing = false;
-let view = "places";        // or "demand"
+let view = "places";        // or "demand" or "network"
 
-// These sources belong to demand-map.js, and only show in the demand view.
-const DEMAND_SOURCES = ["density", "trips", "connections", "gateways"];
-// These layers would get in the way of it, so they only show in the places view.
-const PLACES_ONLY = [
-  "grounds", "neighbourhoods", "neighbourhood-edges", "homes", "buildings", "building-edges",
-  "one-way", "minor-street-names", "dots", "other-names", "bus-stops", "landmarks-2",
-];
+// Sources that belong to one view, and are hidden in the others.
+const ONLY_IN = {
+  demand: ["density", "trips", "connections", "gateways"],
+  network: ["routes", "route-legs", "detours", "real-stops", "network-stops", "dragging"],
+};
+// Layers that would get in the way of a view.
+const HIDDEN_IN = {
+  places: [],
+  demand: ["grounds", "neighbourhoods", "neighbourhood-edges", "homes", "buildings", "building-edges",
+    "one-way", "minor-street-names", "dots", "other-names", "bus-stops", "landmarks-2"],
+  network: ["dots", "other-names", "bus-stops"],
+};
+// Routes need to stand out, so buildings and neighbourhoods are drawn faintly behind them.
+const FADED_BEHIND_ROUTES = ["buildings", "homes", "neighbourhoods"];
+
+const usualOpacity = {};
 
 export { map as maplibreMap };
 
@@ -209,6 +219,11 @@ export function setLayerVisible(id, visible) {
 
 export function setView(name) {
   view = name;
+  map.getCanvas().style.cursor = "";
+  for (const id of FADED_BEHIND_ROUTES) {
+    usualOpacity[id] ??= map.getPaintProperty(id, "fill-opacity");
+    map.setPaintProperty(id, "fill-opacity", name === "network" ? 0.35 : usualOpacity[id]);
+  }
   applyVisibility();
 }
 
@@ -219,7 +234,8 @@ function applyVisibility() {
   for (const { id, source } of map.getStyle().layers) {
     if (!source) continue;
     const forChoosing = source === "world" || source === "new-area";
-    const inThisView = view === "demand" ? !PLACES_ONLY.includes(id) : !DEMAND_SOURCES.includes(source);
+    const belongsElsewhere = Object.entries(ONLY_IN).some(([name, sources]) => name !== view && sources.includes(source));
+    const inThisView = !belongsElsewhere && !HIDDEN_IN[view].includes(id);
     const visible = forChoosing === choosing && (choosing || inThisView) && !switchedOff.has(id);
     map.setLayoutProperty(id, "visibility", visible ? "visible" : "none");
   }
@@ -270,6 +286,12 @@ export function stopChoosing() {
 export function onDemandClick(action) {
   map.on("click", ({ point }) => {
     if (view === "demand" && !choosing) action(point);
+  });
+}
+
+export function onNetworkEvent(name, action) {
+  map.on(name, (event) => {
+    if (view === "network" && !choosing) action(event);
   });
 }
 

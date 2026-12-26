@@ -1,12 +1,14 @@
 """Save locations as JSON files, so each one is only downloaded once."""
 import json
 import re
+import shutil
 from dataclasses import asdict
 from functools import lru_cache
 from pathlib import Path
 
 from transit.coming_and_going import Settings
 from transit.location import Location, Neighbourhood, Place, Road, Scenery, Stop
+from transit.network import Detour, Network, NetworkStop, Route
 
 LOCATIONS_FOLDER = Path(__file__).parent.parent / "data" / "locations"
 
@@ -41,6 +43,7 @@ def delete_location(location_id: str, folder: Path = LOCATIONS_FOLDER) -> None:
     """Delete a saved location. Raises KeyError if there isn't one with this id."""
     location_file(location_id, folder).unlink()
     _settings_file(location_id, folder).unlink(missing_ok=True)
+    shutil.rmtree(_networks_folder(location_id, folder), ignore_errors=True)
 
 
 def location_file(location_id: str, folder: Path = LOCATIONS_FOLDER) -> Path:
@@ -86,6 +89,66 @@ def load_settings(location_id: str, folder: Path = LOCATIONS_FOLDER) -> Settings
 def _settings_file(location_id: str, folder: Path) -> Path:
     return folder / "settings" / f"{location_id}.json"
 
+
+# ---------------------------------------------------------------- networks
+
+def list_networks(location_id: str, folder: Path = LOCATIONS_FOLDER) -> list[dict]:
+    """The id, name and number of routes of each network saved for a location."""
+    networks = _networks_folder(location_id, folder)
+    summaries = []
+    for network_id in list_ids(networks):
+        network = load_network(location_id, network_id, folder)
+        summaries.append({"id": network_id, "name": network.name, "routes": len(network.routes)})
+    return summaries
+
+
+def add_network(location_id: str, network: Network, folder: Path = LOCATIONS_FOLDER) -> str:
+    """Save a new network and return its id."""
+    location_file(location_id, folder)      # checks that the location exists
+    networks = _networks_folder(location_id, folder)
+    networks.mkdir(parents=True, exist_ok=True)
+    network_id = _unused_id(network.name, networks)
+    _write_network(networks / f"{network_id}.json", network)
+    return network_id
+
+
+def save_network(location_id: str, network_id: str, network: Network, folder: Path = LOCATIONS_FOLDER) -> None:
+    _write_network(_network_file(location_id, network_id, folder), network)
+
+
+def load_network(location_id: str, network_id: str, folder: Path = LOCATIONS_FOLDER) -> Network:
+    return read_network(json.loads(_network_file(location_id, network_id, folder).read_text(encoding="utf-8")))
+
+
+def delete_network(location_id: str, network_id: str, folder: Path = LOCATIONS_FOLDER) -> None:
+    _network_file(location_id, network_id, folder).unlink()
+
+
+def read_network(data: dict) -> Network:
+    """Build a Network from plain dictionaries, either from a file or sent by the page."""
+    routes = [Route(**{**route, "detours": [Detour(**detour) for detour in route.get("detours", [])]})
+              for route in data["routes"]]
+    return Network(data["name"], [NetworkStop(**stop) for stop in data["stops"]], routes)
+
+
+def _write_network(path: Path, network: Network) -> None:
+    path.write_text(json.dumps(asdict(network), ensure_ascii=False, indent=1), encoding="utf-8")
+
+
+def _networks_folder(location_id: str, folder: Path) -> Path:
+    return folder / "networks" / location_id
+
+
+def _network_file(location_id: str, network_id: str, folder: Path) -> Path:
+    """Where a network is saved. Raises KeyError if it doesn't exist."""
+    location_file(location_id, folder)
+    networks = _networks_folder(location_id, folder)
+    if network_id not in list_ids(networks):
+        raise KeyError(network_id)
+    return networks / f"{network_id}.json"
+
+
+# ---------------------------------------------------------------- file names
 
 def list_ids(folder: Path = LOCATIONS_FOLDER) -> list[str]:
     return sorted(path.stem for path in folder.glob("*.json"))

@@ -23,8 +23,58 @@
 
     <div id="views" class="switch" role="group" aria-label="What to show" hidden>
       <button type="button" value="places" aria-pressed="true">Places</button>
-      <button type="button" value="demand" aria-pressed="false">People and trips</button>
+      <button type="button" value="demand" aria-pressed="false">People</button>
+      <button type="button" value="network" aria-pressed="false">Routes</button>
     </div>
+
+    <section id="network" hidden>
+      <div id="route-list-view">
+        <label for="network-choice">Network</label>
+        <select id="network-choice"></select>
+        <div class="links">
+          <button type="button" id="new-network" class="link">New</button>
+          <button type="button" id="copy-network" class="link">Copy</button>
+          <button type="button" id="rename-network" class="link">Rename</button>
+          <button type="button" id="delete-network" class="link">Delete</button>
+        </div>
+        <form id="network-form" hidden></form>
+
+        <h2 class="second">Routes</h2>
+        <p id="no-routes" class="hint">There are no routes yet. Press New route, then click the map to place its stops.</p>
+        <ul id="route-list" class="choices"></ul>
+        <p id="network-summary" class="hint"></p>
+        <button type="button" id="new-route" class="main-action">New route</button>
+
+        <div id="stop-details" class="card" hidden>
+          <div class="title-row"><label for="stop-name">Stop</label><button type="button" id="close-stop" class="link">Close</button></div>
+          <input id="stop-name" maxlength="60">
+          <p id="stop-routes"></p>
+          <p class="hint">Drag it on the map to move it for every route. Drop it on another stop to join them.</p>
+        </div>
+      </div>
+
+      <div id="route-editor" hidden>
+        <div class="title-row"><h2 id="route-badge"></h2><button type="button" id="done" class="main-action">Done</button></div>
+        <p id="edit-hint" class="card"></p>
+        <ol id="stop-list"></ol>
+        <ul id="route-facts" class="figures"></ul>
+
+        <label for="route-name">Name or number</label>
+        <input id="route-name" maxlength="30">
+        <div id="route-colors" class="row" role="group" aria-label="Colour"></div>
+        <div id="route-shape" class="switch" role="group" aria-label="Direction">
+          <button type="button" value="there_and_back">There and back</button>
+          <button type="button" value="loop">Loop</button>
+        </div>
+        <div class="row times">
+          <div><label for="first">First</label><input id="first" type="time"></div>
+          <div><label for="last">Last</label><input id="last" type="time"></div>
+          <div><label for="every">Minutes between departures</label><input id="every" type="number" min="1" max="240"></div>
+        </div>
+        <button type="button" id="delete-route">Delete route</button>
+      </div>
+      <button type="button" id="undo" disabled>Undo</button>
+    </section>
 
     <section id="demand" hidden>
       <p id="demand-summary"></p>

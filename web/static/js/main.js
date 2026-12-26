@@ -4,6 +4,8 @@ import * as api from "./api.js";
 import * as map from "./map.js";
 import * as demand from "./demand.js";
 import { addDemandLayers } from "./demand-map.js";
+import * as network from "./network.js";
+import { addNetworkLayers } from "./network-map.js";
 import { CATEGORIES, OVERLAYS } from "./layers.js";
 import { byId, inKm, isBusy, showStatus, smallButton, textSpan, waitFor } from "./ui.js";
 
@@ -14,7 +16,7 @@ let settings;
 let openId = null;      // id of the location on the map
 let newCentre = null;   // { lat, lon } once the middle of a new area is chosen
 let isOutdated = false; // true if the open location was saved by an older version
-let view = "places";    // or "demand": which tab of the panel is open
+let view = "places";    // or "demand" or "network": which tab of the panel is open
 
 // ---------------------------------------------------------------- saved locations
 
@@ -87,6 +89,7 @@ async function openLocation(id) {
       `${inKm(location.radius_m)} radius, ${homes.toLocaleString()} homes, ${location.places.length.toLocaleString()} other places`;
     showLayerList(counts);
     demand.setLocation(id, location);
+    network.setLocation(id);
     await showSavedList();
     await showView(isOutdated ? "places" : view);
     showStatus("");
@@ -95,13 +98,14 @@ async function openLocation(id) {
   }
 }
 
-// Switch between the two tabs. Working out the demand is left until it is asked for.
+// Switch between the tabs. Each one is only loaded when it is asked for.
 async function showView(name) {
   view = name;
   map.setView(name);
   for (const tab of document.querySelectorAll("#views button")) tab.setAttribute("aria-pressed", tab.value === name);
   showSections();
   if (name === "demand") await demand.show();
+  if (name === "network") await network.show();
 }
 
 for (const tab of document.querySelectorAll("#views button")) {
@@ -115,6 +119,7 @@ function showSections({ choosing = false } = {}) {
   byId("views").hidden = !hasLocation || isOutdated;
   byId("layers").hidden = !hasLocation || view !== "places";
   byId("demand").hidden = !hasLocation || view !== "demand";
+  byId("network").hidden = !hasLocation || view !== "network";
   byId("old-location").hidden = !hasLocation || !isOutdated;
 }
 
@@ -261,6 +266,7 @@ function choiceButton(text, detail, action) {
 async function start() {
   await map.ready;
   addDemandLayers();
+  addNetworkLayers();
   settings = await api.getSettings();
   checkVersion();
   byId("radius").min = settings.min_radius_m;
