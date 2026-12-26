@@ -21,6 +21,7 @@ class Settings:
     work_in: float | None = None
     visitors: float | None = None
     leaving: float | None = None
+    can_drive: float | None = None      # used in choices.py
 
 
 @dataclass

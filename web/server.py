@@ -9,19 +9,21 @@ from functools import lru_cache
 
 from flask import Flask, jsonify, request, send_file
 
-from transit import area_size, openstreetmap, storage
+from transit import area_size, assumptions, openstreetmap, storage
 from transit.coming_and_going import MOST_PERCENT, Settings
 from transit.demand import count_people, work_out_demand
 from transit.demand_report import describe_zone, summarise
-from transit.lines import Pathfinders
+from transit.lines import Pathfinders, trace
 from transit.location import FORMAT
 from transit.modes import MODES
 from transit.network import Network, find_mistakes, move_stop, stop_at, tidy
 from transit.network_report import describe_network
+from transit.passengers import count_passengers
+from transit.passengers_report import describe_passengers
 
 # Must match VERSION in static/js/api.js. If an old copy of this server is still running
 # after an update, the page notices the difference and says so.
-VERSION = 6
+VERSION = 8
 
 # Some Windows computers have these set wrongly, and browsers then refuse to run them.
 mimetypes.add_type("text/javascript", ".js")
@@ -108,7 +110,7 @@ def create_app(locations_folder=storage.LOCATIONS_FOLDER) -> Flask:
 
     @app.put("/api/locations/<location_id>/demand/settings")
     def change_demand(location_id):
-        storage.save_settings(location_id, _read_travel_settings(), locations_folder)
+        storage.save_settings(location_id, _read_travel_settings(storage.load_settings(location_id, locations_folder)), locations_folder)
         return jsonify(summarise(current_demand(location_id)))
 
     @app.get("/api/locations/<location_id>/demand/zones/<int:number>")
@@ -161,6 +163,18 @@ def create_app(locations_folder=storage.LOCATIONS_FOLDER) -> Flask:
         if mistakes:
             raise BadRequest(mistakes[0])
         return save_and_describe(location_id, network_id, network)
+
+    @app.get("/api/locations/<location_id>/networks/<network_id>/passengers")
+    def get_passengers(location_id, network_id):
+        network = storage.load_network(location_id, network_id, locations_folder)
+        finders, demand = pathfinders(location_id), current_demand(location_id)
+        can_drive = storage.load_settings(location_id, locations_folder).can_drive
+        if can_drive is None:
+            can_drive = assumptions.CAN_DRIVE
+        lines = [trace(route, network, finders) for route in network.routes]
+        result = count_passengers(demand, network, lines, finders.location, can_drive)
+        return jsonify(network={"stops": network.stops},
+                       **describe_passengers(result, demand, network, lines, finders, can_drive))
 
     @app.delete("/api/locations/<location_id>/networks/<network_id>")
     def delete_network(location_id, network_id):
@@ -246,14 +260,14 @@ def _read_point() -> tuple[float, float]:
     return lat, lon
 
 
-def _read_travel_settings() -> Settings:
-    """Read the three percentages. A missing one means "estimate for me"."""
+def _read_travel_settings(old: Settings) -> Settings:
+    """Read the percentages. None means "estimate for me", and any left out stay as they were."""
     body = request.get_json(silent=True)
     if not isinstance(body, dict):
         raise BadRequest("Send the settings as a set of percentages.")
     values = {}
-    for name, most in MOST_PERCENT.items():
-        value = body.get(name)
+    for name, most in {**MOST_PERCENT, "can_drive": 100}.items():
+        value = body.get(name, getattr(old, name))
         if value is not None:
             if isinstance(value, bool) or not isinstance(value, (int, float)) or not math.isfinite(value) or not 0 <= value <= most:
                 raise BadRequest(f"Choose a percentage from 0 to {most}.")

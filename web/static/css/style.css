@@ -178,6 +178,7 @@ select { font: inherit; width: 100%; padding: 8px 8px 6px; color: inherit; backg
 #stop-routes { display: flex; flex-wrap: wrap; gap: 6px; margin: 10px 0 0; }
 
 .badge, .choices .badge { flex: none; max-width: 150px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 30px; padding: 3px 8px 1px; text-align: center; font-weight: 700; color: white; border-radius: 4px; }
+#route-list button { align-items: center; }
 .choices .badge + span { white-space: normal; text-align: right; }
 
 #stop-list { margin: 12px 0 0; padding: 0; list-style: none; }
@@ -193,6 +194,16 @@ select { font: inherit; width: 100%; padding: 8px 8px 6px; color: inherit; backg
 #route-colors [aria-pressed="true"] { box-shadow: 0 0 0 2px white, 0 0 0 4.5px var(--ink); }
 .times { flex-wrap: wrap; row-gap: 0; }
 .times > div { flex: 1 1 45%; min-width: 0; }
+
+#results { transition: opacity .15s; }
+#results.out-of-date { opacity: .45; }
+#results > p { margin: 0 0 12px; }
+#riders { display: block; font-size: 34px; font-weight: 750; line-height: 1.1; }
+#result-warnings:not(:empty) { margin-bottom: 14px; }
+#result-figures { margin-top: 12px; }
+#rider-hours { display: flex; align-items: flex-end; height: 64px; margin-top: 6px; border-bottom: 1px solid var(--ink-soft); }
+#rider-hours div { flex: 1; display: flex; align-items: flex-end; height: 100%; padding: 0 1px; }
+#rider-hours i { width: 100%; min-height: 1px; background: var(--sign-green); border-radius: 3px 3px 0 0; }
 
 /* ---------- map ---------- */
 main { position: relative; min-width: 0; }

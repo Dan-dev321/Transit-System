@@ -74,6 +74,32 @@
         <button type="button" id="delete-route">Delete route</button>
       </div>
       <button type="button" id="undo" disabled>Undo</button>
+
+      <div id="results" hidden>
+        <h2 class="second">Who uses it</h2>
+        <p><strong id="riders"></strong> <span id="riders-share"></span></p>
+        <div id="result-warnings"></div>
+        <div id="result-view" class="switch" role="group" aria-label="Show on the map">
+          <button type="button" value="routes">Routes</button>
+          <button type="button" value="walking">Walking</button>
+          <button type="button" value="passengers">Passengers</button>
+        </div>
+        <div id="result-key" class="key" hidden></div>
+        <ul id="result-figures" class="figures"></ul>
+        <div id="far-areas-block">
+          <h3>Most people without a stop nearby</h3>
+          <ul id="far-areas" class="figures"></ul>
+        </div>
+        <h3>Journeys through the day</h3>
+        <div id="rider-hours"></div>
+        <div class="hour-labels" aria-hidden="true"><span>00:00</span><span>06:00</span><span>12:00</span><span>18:00</span><span>24:00</span></div>
+        <details>
+          <summary>Journeys by purpose, and who can drive</summary>
+          <ul id="riders-by-purpose" class="figures"></ul>
+          <label for="can-drive">People who could go by car <output id="can-drive-text" for="can-drive"></output></label>
+          <input id="can-drive" type="range" min="0" max="100" step="5">
+        </details>
+      </div>
     </section>
 
     <section id="demand" hidden>

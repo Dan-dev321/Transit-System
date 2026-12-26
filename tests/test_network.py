@@ -248,7 +248,7 @@ def test_a_new_mode_only_needs_a_description_and_a_pathfinder(monkeypatch):
             line = list(self.ends[piece.road])
             return line if piece.forwards else line[::-1]
 
-    tube = Mode("tube", "Tube", "train", "trains", "tunnels", 60, 1, 800, 30, 3)
+    tube = Mode("tube", "Tube", "train", "trains", "tunnels", 60, 1, 800, 30, 3, 200, 10, 1500)
     monkeypatch.setitem(modes.MODES, "tube", tube)
     monkeypatch.setitem(lines.PATHFINDERS, "tunnels", Tunnels)
     stops = [stop("a", 0, 0), stop("b", 200, 200), stop("c", 400, 0)]

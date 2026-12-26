@@ -61,3 +61,33 @@ STUDY_ELSEWHERE = 0.10
 GATEWAY_WEIGHTS = {
     "motorway": 8, "trunk": 6, "primary": 5, "secondary": 3, "tertiary": 1.5, "train": 4,
 }
+
+# ---------------------------------------------------------------- choosing how to travel
+
+# Out of 100 people, how many could go by car (driving or being driven) if they wanted.
+CAN_DRIVE = 70
+
+WALKING_KPH = 4.8
+CAR_KPH = 25                    # average in a town, including junctions
+DETOUR = 1.3                    # real streets are this much longer than a straight line
+
+# How long a minute feels, compared with a minute sitting on a bus.
+WALKING_FEELS = 1.5
+WAITING_FEELS = 2.0
+
+# Extra minutes that each choice feels like it costs, whatever the distance.
+TRANSIT_FEELS_MIN = 25          # planning around a timetable, paying, and the risk of delays
+BOARDING_FEELS_MIN = 5          # for each vehicle, so every change adds this again
+PARKING_FEELS_MIN = 6           # walking to and from the car, finding a space, and paying
+NO_CAR_FEELS_MIN = 20           # for a taxi, a bicycle or asking for a lift
+
+# How firmly people pick the quicker option. At 0 they choose at random. At 0.06, an
+# option that feels 10 minutes quicker is chosen about 1.8 times as often.
+# This and TRANSIT_FEELS_MIN were set by comparing with Kilkenny's real buses.
+SENSITIVITY = 0.06
+
+LONGEST_WALK_MIN = 12           # to a stop, or from one
+LONGEST_CHANGE_MIN = 5          # walking between two stops to change
+LONGEST_WAIT_MIN = 10           # on infrequent routes, people look up the time first
+MOST_VEHICLES = 3               # how many people are willing to use in one journey
+EASY_WALK_MIN = 5               # what counts as being close to a stop

@@ -20,7 +20,7 @@ const send = (method, address, data) => request(address, {
 const post = (address, data) => send("POST", address, data);
 
 // Must match VERSION in web/server.py. See checkVersion in main.js.
-export const VERSION = 6;
+export const VERSION = 8;
 
 export const getSettings = () => request("/api/settings");
 export const getSavedLocations = () => request("/api/locations");
@@ -41,6 +41,7 @@ export const getNetworks = (id) => request(networks(id));
 export const addNetwork = (id, name, copyOf) => post(networks(id), { name, copy_of: copyOf });
 export const getNetwork = (id, networkId) => request(oneNetwork(id, networkId));
 export const saveNetwork = (id, networkId, network) => send("PUT", oneNetwork(id, networkId), network);
+export const getPassengers = (id, networkId) => request(`${oneNetwork(id, networkId)}/passengers`);
 export const deleteNetwork = (id, networkId) => request(oneNetwork(id, networkId), { method: "DELETE" });
 export const findStop = (id, networkId, point) => post(`${oneNetwork(id, networkId)}/stop-at`, point);
 export const moveStop = (id, networkId, stop, point) => post(`${oneNetwork(id, networkId)}/move-stop`, { stop, ...point });

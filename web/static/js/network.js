@@ -5,7 +5,8 @@
 
 import * as api from "./api.js";
 import * as drawing from "./network-map.js";
-import { byId, showStatus, smallButton, textSpan } from "./ui.js";
+import * as results from "./results.js";
+import { byId, roughly, showStatus, smallButton, textSpan } from "./ui.js";
 
 const COLORS = ["#c2321f", "#1f6fb5", "#2c8a3d", "#8a3fa0", "#c96a00", "#0d8a8a", "#b0286f", "#6b5a2e"];
 
@@ -20,20 +21,34 @@ let history = [];           // earlier versions of the network, for Undo
 // ---------------------------------------------------------------- one change at a time
 
 let queue = Promise.resolve();
+let visit = 0;              // goes up each time a location is opened
+let loadedOn = null;        // the visit that `current` belongs to
 
-// Run changes in order, so that quick clicks can't overtake each other.
+// Run changes in order, so that quick clicks can't overtake each other. A change that
+// goes wrong must never stop the ones after it, so every error is dealt with here.
 function run(task) {
-  const wanted = locationId;
+  const wanted = visit;
   queue = queue.then(async () => {
-    if (wanted !== locationId) return;      // another location was opened
-    try {
-      await task();
-    } catch (error) {
-      showStatus(error.message, "warning");
-      draw();                               // put back what is really saved
-    }
+    if (wanted !== visit) return;           // another location was opened since
+    await task();
+  }).catch(async (error) => {
+    console.error(error);
+    showStatus(error.message, "warning");
+    if (wanted === visit) await showWhatIsSaved();
   });
   return queue;
+}
+
+// After a problem, go back to the network as it is on the server. If it has gone, open
+// another one.
+async function showWhatIsSaved() {
+  try {
+    current = await api.getNetwork(locationId, networkId);
+    draw();
+  } catch {
+    networkId = null;
+    await openFirst().catch((error) => console.error(error));
+  }
 }
 
 // Change a copy of the network and save it.
@@ -45,6 +60,7 @@ async function change(edit) {
   history.push(before);
   showStatus("");
   draw();
+  results.refresh(networkId);
 }
 
 const changeRoute = (edit) => run(() => change((network) => edit(routeIn(network))));
@@ -56,9 +72,9 @@ function undo() {
     if (!history.length) return;
     current = await api.saveNetwork(locationId, networkId, history.at(-1));
     history.pop();
-    if (editing && !routeIn(current.network)) editing = null;
     insertAfter = null;
     draw();
+    results.refresh(networkId);
   });
 }
 
@@ -67,6 +83,7 @@ function undo() {
 export function setLocation(id) {
   if (id !== locationId) networkId = null;
   locationId = id;
+  visit += 1;
   forget();
 }
 
@@ -74,28 +91,40 @@ function forget() {
   current = editing = insertAfter = selectedStop = null;
   history = [];
   drawing.clearNetwork();
+  results.forget();
 }
 
 export function show() {
   return run(async () => {
-    if (current) return draw();
-    let networks = await api.getNetworks(locationId);
-    if (!networks.length) {
-      await api.addNetwork(locationId, "Plan A");
-      networks = await api.getNetworks(locationId);
-    }
-    await open(networks.some(({ id }) => id === networkId) ? networkId : networks[0].id, networks);
+    // A change that was still being saved when the location was replaced can leave the
+    // old network behind, so check that this one was loaded since.
+    if (!current || loadedOn !== visit) return openFirst();
+    draw();
+    results.refresh(networkId);         // the demand may have been changed on the People tab
   });
 }
 
+// Open the network that was open before, or else the first one, making one if needed.
+async function openFirst() {
+  let networks = await api.getNetworks(locationId);
+  if (!networks.length) {
+    await api.addNetwork(locationId, "Plan A");
+    networks = await api.getNetworks(locationId);
+  }
+  await open(networks.some(({ id }) => id === networkId) ? networkId : networks[0].id, networks);
+}
+
 async function open(id, networks) {
+  const openedOn = visit;
   forget();
   networkId = id;
   networks ??= await api.getNetworks(locationId);
   byId("network-choice").replaceChildren(...networks.map(({ id: value, name }) =>
     Object.assign(document.createElement("option"), { value, textContent: name, selected: value === id })));
   current = await api.getNetwork(locationId, id);
+  loadedOn = openedOn;
   draw();
+  results.refresh(networkId);
 }
 
 byId("network-choice").addEventListener("change", ({ target }) => run(() => open(target.value)));
@@ -144,14 +173,22 @@ const askName = (question, name, action) => ask(question, "Save", action, name);
 
 function draw() {
   if (!current) return;
+  // What was being edited may have just been deleted, by this change or by Undo.
+  if (editing && !routeIn(current.network)) editing = null;
+  if (!editing) insertAfter = null;
+  if (selectedStop && !stopIn(current.network, selectedStop)) selectedStop = null;
+  if (insertAfter !== null && insertAfter >= routeIn(current.network).stops.length) insertAfter = null;
   drawing.drawNetwork(current, editing, selectedStop);
   byId("undo").disabled = !history.length;
   byId("route-list-view").hidden = Boolean(editing);
   byId("route-editor").hidden = !editing;
+  results.hideMap(Boolean(editing));
   if (editing) drawEditor();
   else drawRouteList();
   drawStop();
 }
+
+results.onResults(() => draw());
 
 const lineOf = (id) => current.lines.find(({ route }) => route === id);
 const modeOf = (route) => current.modes.find(({ id }) => id === route.mode);
@@ -164,8 +201,9 @@ function drawRouteList() {
     const line = lineOf(route.id);
     const item = document.createElement("li");
     const button = smallButton("", () => edit(route.id));
+    const use = results.forRoute(route.id);
     const detail = route.stops.length < 2 ? "Not finished"
-      : `${km(line.metres_out)}, every ${route.every} min, ${vehicles(route, line.vehicles)}`;
+      : `Every ${route.every} min, ${vehicles(route, line.vehicles)}${use ? `, ${roughly(use.boardings)} passengers` : ""}`;
     button.append(badge(route), textSpan(detail));
     item.append(button);
     return item;
@@ -212,8 +250,8 @@ byId("new-route").addEventListener("click", () => run(async () => {
   edit(`r${number}`);
 }));
 byId("delete-route").addEventListener("click", () => run(async () => {
-  await change((network) => { network.routes = network.routes.filter(({ id }) => id !== editing); });
-  edit(null);
+  const deleted = editing;
+  await change((network) => { network.routes = network.routes.filter(({ id }) => id !== deleted); });
   showStatus("Route deleted. Press Undo to bring it back.");
 }));
 
@@ -273,7 +311,19 @@ function facts(route, line) {
     ["Round trip with breaks", minutes(line.round_trip_min)],
     ["Vehicles needed", vehicles(route, line.vehicles)],
     ["Departures a day", String(line.departures)],
-    ["Distance driven a day", `${Math.round(line.km_per_day).toLocaleString()} km`]];
+    ["Distance driven a day", `${Math.round(line.km_per_day).toLocaleString()} km`],
+    ...usage(route)];
+}
+
+function usage(route) {
+  const use = results.forRoute(route.id);
+  if (!use) return [];
+  const hour = use.fullest_hour === null ? "" : ` at ${clock(use.fullest_hour * 60)}`;
+  return [
+    ["Passengers a day", roughly(use.boardings)],
+    ["Fullest", `${use.fullest} of ${use.capacity} people${hour}`],
+    ["Running cost a day", results.euros(use.cost)],
+    ...(use.cost_each === null ? [] : [["Cost for each passenger", results.euros(use.cost_each, 2)]])];
 }
 
 // Leave a box alone while somebody is typing in it.
@@ -386,6 +436,7 @@ async function dropStop(id, point) {
   if (joined && selectedStop === id) selectedStop = null;
   showStatus(joined ? "The two stops are now one, shared by all their routes." : "");
   draw();
+  results.refresh(networkId);
 }
 
 // Make one leg of the route pass through a point.

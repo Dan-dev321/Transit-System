@@ -1,6 +1,6 @@
 # How stage 3 works
 
-Stage 3 comes in three parts. This guide covers **3a**: stops, routes and timetables. Passengers (3b) and the live simulation (3c) come next.
+Stage 3 comes in three parts. This guide covers **3a**: stops, routes and timetables. Passengers (3b) are in [their own guide](stage-3-passengers.md), and the live simulation (3c) comes next.
 
 ## Drawing a network
 

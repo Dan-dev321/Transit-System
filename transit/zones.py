@@ -29,6 +29,7 @@ class Zone:
     residents: float = 0
     capacity: dict[str, float] = field(default_factory=dict)    # purpose -> amount
     gateway_weight: float = 0       # 0 for ordinary squares
+    is_station: bool = False        # a gateway where people arrive without a car
 
     @property
     def is_gateway(self) -> bool:
@@ -109,19 +110,19 @@ def find_gateways(location: Location) -> list[Zone]:
         # A road that was cut at the edge has a negative id at that end.
         for junction, point in ((road.start, road.points[0]), (road.end, road.points[-1])):
             if junction < 0:
-                candidates.append((weight, road.name or "Main road", point))
+                candidates.append((weight, road.name or "Main road", point, False))
     for stop in location.stops:
         if stop.kind == "train":
             name = stop.name if "station" in stop.name.lower() else f"{stop.name} station".strip()
-            candidates.append((GATEWAY_WEIGHTS["train"], name, (stop.lat, stop.lon)))
+            candidates.append((GATEWAY_WEIGHTS["train"], name, (stop.lat, stop.lon), True))
 
     gateways = []
-    for weight, name, point in sorted(candidates, key=lambda candidate: -candidate[0]):
+    for weight, name, point, is_station in sorted(candidates, key=lambda candidate: -candidate[0]):
         if any(distance_m(point, (g.lat, g.lon)) < SAME_GATEWAY_M for g in gateways):
             continue
-        if not name.endswith("station"):
+        if not is_station:
             name = f"{name} ({_direction(point, centre)})"
-        gateways.append(Zone(name, point[0], point[1], gateway_weight=weight))
+        gateways.append(Zone(name, point[0], point[1], gateway_weight=weight, is_station=is_station))
     return gateways
 
 

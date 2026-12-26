@@ -8,7 +8,7 @@ The project is being built in stages:
 2. **Demand** (done): estimate who lives where, and where and when they travel
 3. Network and simulation
    - **Stops, routes and timetables** (done): draw them on the map
-   - Passengers: who uses the network, and who is left out
+   - **Passengers** (done): who uses the network, and who is left out
    - Live simulation: buses and passengers moving through the day
 4. Sandbox mode: compare plans side by side
 5. Game mode: money, fares and goals
@@ -31,7 +31,7 @@ Your browser opens with a world map. Search for a place or click the map, choose
 | `data/locations/` | One JSON file for each saved location, with its networks and settings in folders beside it |
 | `tests/` | Run with `pip install -r requirements-dev.txt`, then `python -m pytest` |
 | `tools/` | Scripts you run by hand |
-| `docs/` | [How stage 1 works](docs/stage-1-location-data.md), [how stage 2 works](docs/stage-2-demand.md), [how stage 3 works](docs/stage-3-network.md), and [using live OpenStreetMap data](docs/openstreetmap.md) |
+| `docs/` | [How stage 1 works](docs/stage-1-location-data.md), [how stage 2 works](docs/stage-2-demand.md), how stage 3 works ([routes](docs/stage-3-network.md), [passengers](docs/stage-3-passengers.md)), and [using live OpenStreetMap data](docs/openstreetmap.md) |
 
 ## Credits
 

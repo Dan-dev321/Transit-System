@@ -22,11 +22,15 @@ class Mode:
     capacity: int               # passengers in one vehicle
     seconds_at_stop: float      # slowing down, opening the doors and pulling away
     shortest_break_min: float   # rest at the end of the line before setting off again
+    cost_per_hour: float        # mostly the driver, in euros
+    cost_per_km: float          # fuel, tyres and repairs
+    cost_per_day: float         # owning and storing one vehicle
 
 
 BUS = Mode(
     id="bus", label="Bus", vehicle="bus", vehicles="buses", runs_on="roads",
     top_speed_kph=80, share_of_limit=0.7, capacity=75, seconds_at_stop=30, shortest_break_min=5,
+    cost_per_hour=45, cost_per_km=1.2, cost_per_day=120,
 )
 
 MODES = {mode.id: mode for mode in [BUS]}

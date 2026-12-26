@@ -6,6 +6,8 @@ import * as demand from "./demand.js";
 import { addDemandLayers } from "./demand-map.js";
 import * as network from "./network.js";
 import { addNetworkLayers } from "./network-map.js";
+import { addResultLayers } from "./results-map.js";
+import * as results from "./results.js";
 import { CATEGORIES, OVERLAYS } from "./layers.js";
 import { byId, inKm, isBusy, showStatus, smallButton, textSpan, waitFor } from "./ui.js";
 
@@ -89,6 +91,7 @@ async function openLocation(id) {
       `${inKm(location.radius_m)} radius, ${homes.toLocaleString()} homes, ${location.places.length.toLocaleString()} other places`;
     showLayerList(counts);
     demand.setLocation(id, location);
+    results.setLocation(id, location);
     network.setLocation(id);
     await showSavedList();
     await showView(isOutdated ? "places" : view);
@@ -267,6 +270,7 @@ async function start() {
   await map.ready;
   addDemandLayers();
   addNetworkLayers();
+  addResultLayers();
   settings = await api.getSettings();
   checkVersion();
   byId("radius").min = settings.min_radius_m;
