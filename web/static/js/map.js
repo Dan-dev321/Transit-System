@@ -1,7 +1,8 @@
 // Everything that is drawn on the map.
 //
-// The map has two modes. Normally it shows only the open location, drawn entirely from
-// our own data. While an area is being chosen, it shows a world map to choose from.
+// Normally the map shows only the open location, drawn entirely from our own data. It has
+// two views: the places themselves, and the demand for travel (see demand-map.js). While
+// an area is being chosen, it shows a world map to choose from.
 //
 // MapLibre works with "sources" (the data) and "layers" (how to draw it). Layers are
 // drawn in the order they are added, so later ones appear on top.
@@ -37,6 +38,17 @@ map.addControl(new maplibre.ScaleControl(), "bottom-left");
 const hidden = new Set(OVERLAYS.filter((overlay) => overlay.startsHidden).map((overlay) => overlay.id));
 let openLocation = null;
 let choosing = false;
+let view = "places";        // or "demand"
+
+// These sources belong to demand-map.js, and only show in the demand view.
+const DEMAND_SOURCES = ["density", "trips", "connections", "gateways"];
+// These layers would get in the way of it, so they only show in the places view.
+const PLACES_ONLY = [
+  "grounds", "neighbourhoods", "neighbourhood-edges", "homes", "buildings", "building-edges",
+  "one-way", "minor-street-names", "dots", "other-names", "bus-stops", "landmarks-2",
+];
+
+export { map as maplibreMap };
 
 // Resolves once the map and its lettering are ready to draw on.
 export const ready = Promise.all([
@@ -195,6 +207,11 @@ export function setLayerVisible(id, visible) {
   applyVisibility();
 }
 
+export function setView(name) {
+  view = name;
+  applyVisibility();
+}
+
 function applyVisibility() {
   // While choosing, only the world map and the new circle are shown.
   const switchedOff = new Set([...CATEGORIES, ...OVERLAYS]
@@ -202,7 +219,8 @@ function applyVisibility() {
   for (const { id, source } of map.getStyle().layers) {
     if (!source) continue;
     const forChoosing = source === "world" || source === "new-area";
-    const visible = forChoosing === choosing && !switchedOff.has(id);
+    const inThisView = view === "demand" ? !PLACES_ONLY.includes(id) : !DEMAND_SOURCES.includes(source);
+    const visible = forChoosing === choosing && (choosing || inThisView) && !switchedOff.has(id);
     map.setLayoutProperty(id, "visibility", visible ? "visible" : "none");
   }
 
@@ -244,9 +262,15 @@ export function stopChoosing() {
 
   map.setMaxBounds(null);
   map.setMinZoom(0);
-  map.fitBounds(geojson.circleBounds(openLocation), { padding: 24, animate: false });
+  map.fitBounds(geojson.circleBounds(openLocation), { padding: 44, animate: false });
   map.setMinZoom(map.getZoom() - 0.5);
   map.setMaxBounds(geojson.circleBounds(openLocation, 4));
+}
+
+export function onDemandClick(action) {
+  map.on("click", ({ point }) => {
+    if (view === "demand" && !choosing) action(point);
+  });
 }
 
 export function onChooseClick(action) {

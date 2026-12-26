@@ -5,6 +5,7 @@ from dataclasses import asdict
 from functools import lru_cache
 from pathlib import Path
 
+from transit.coming_and_going import Settings
 from transit.location import Location, Neighbourhood, Place, Road, Scenery, Stop
 
 LOCATIONS_FOLDER = Path(__file__).parent.parent / "data" / "locations"
@@ -39,6 +40,7 @@ def load_location(location_id: str, folder: Path = LOCATIONS_FOLDER) -> Location
 def delete_location(location_id: str, folder: Path = LOCATIONS_FOLDER) -> None:
     """Delete a saved location. Raises KeyError if there isn't one with this id."""
     location_file(location_id, folder).unlink()
+    _settings_file(location_id, folder).unlink(missing_ok=True)
 
 
 def location_file(location_id: str, folder: Path = LOCATIONS_FOLDER) -> Path:
@@ -63,6 +65,26 @@ def _read_summary(path: Path, last_changed: int) -> tuple[str, float]:
     """Remembered until the file changes, because reading a large one takes a while."""
     data = json.loads(path.read_text(encoding="utf-8"))
     return data["name"], data["radius_m"]
+
+
+def save_settings(location_id: str, settings: Settings, folder: Path = LOCATIONS_FOLDER) -> None:
+    """Remember a location's travel settings.
+
+    They have their own file, so downloading the location again doesn't lose them.
+    """
+    location_file(location_id, folder)      # checks that the location exists
+    path = _settings_file(location_id, folder)
+    path.parent.mkdir(exist_ok=True)
+    path.write_text(json.dumps(asdict(settings)), encoding="utf-8")
+
+
+def load_settings(location_id: str, folder: Path = LOCATIONS_FOLDER) -> Settings:
+    path = _settings_file(location_id, folder)
+    return Settings(**json.loads(path.read_text(encoding="utf-8"))) if path.exists() else Settings()
+
+
+def _settings_file(location_id: str, folder: Path) -> Path:
+    return folder / "settings" / f"{location_id}.json"
 
 
 def list_ids(folder: Path = LOCATIONS_FOLDER) -> list[str]:

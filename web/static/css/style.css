@@ -124,6 +124,46 @@ button:disabled { opacity: .5; cursor: progress; }
 .swatch { width: 18px; height: 14px; border: 1.5px solid; border-radius: 2px; }
 h2.second { margin-top: 20px; }
 
+/* ---------- people and trips ---------- */
+.switch { display: flex; }
+#views { margin: 24px 6px -8px; }
+.switch button { flex: 1; padding-inline: 6px; border-radius: 0; margin-left: -1.5px; }
+.switch button:first-child { border-radius: 5px 0 0 5px; margin-left: 0; }
+.switch button:last-child { border-radius: 0 5px 5px 0; }
+.switch [aria-pressed="true"] { color: white; background: var(--ink); }
+
+h3 { margin: 14px 0 2px; font-size: 16px; font-weight: 650; }
+#demand p { margin: 0; }
+#demand .hint, #demand .warning { margin-top: 8px; }
+.title-row { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; margin-top: 22px; }
+.title-row h2 { overflow-wrap: anywhere; }
+
+.key { margin-top: 10px; color: var(--ink-soft); }
+.key div { display: flex; align-items: center; gap: 9px; padding-top: 3px; color: var(--ink); }
+
+#hours { display: flex; align-items: stretch; height: 84px; border-bottom: 1px solid var(--ink-soft); }
+#hours button { flex: 1; display: flex; align-items: flex-end; padding: 0 1px; background: none; border: 0; border-radius: 0; }
+#hours i { width: 100%; min-height: 1px; background: #8fa0aa; border-radius: 3px 3px 0 0; }
+#hours button:hover i { background: var(--ink-soft); }
+#hours [aria-pressed="true"] i { background: var(--sign-green); }
+.hour-labels { display: flex; justify-content: space-between; font-size: 14px; color: var(--ink-soft); }
+
+#zone { margin-top: 20px; padding: 0 12px 12px; background: var(--field); border-radius: 6px; }
+#zone .title-row { margin: 0; padding-top: 12px; }
+#zone .link { background: none; }
+#zone-people { margin-top: 6px !important; }
+.figures { list-style: none; margin: 4px 0 0; padding: 0; }
+.figures li { display: flex; justify-content: space-between; gap: 12px; padding: 2px 0; }
+.figures span:last-child { font-variant-numeric: tabular-nums; }
+
+fieldset { margin: 14px 0 0; padding: 0; border: 0; }
+legend { padding: 0; font-weight: 600; }
+fieldset .row { align-items: center; }
+fieldset input[type="number"] { flex: none; width: 72px !important; }
+fieldset .layer { margin-top: 4px; }
+details { margin-top: 24px; }
+summary { font-weight: 650; cursor: pointer; }
+
 /* ---------- map ---------- */
 main { position: relative; min-width: 0; }
 #map { height: 100%; font-family: inherit; }

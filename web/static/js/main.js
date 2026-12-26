@@ -2,18 +2,19 @@
 
 import * as api from "./api.js";
 import * as map from "./map.js";
+import * as demand from "./demand.js";
+import { addDemandLayers } from "./demand-map.js";
 import { CATEGORIES, OVERLAYS } from "./layers.js";
+import { byId, inKm, isBusy, showStatus, smallButton, textSpan, waitFor } from "./ui.js";
 
 const START_RADIUS_M = 2000;
 const DOWNLOADING = "Downloading. A town takes seconds; a city can take a few minutes.";
-const byId = (id) => document.getElementById(id);
-const inKm = (metres) => `${(metres / 1000).toFixed(1)} km`;
 
 let settings;
 let openId = null;      // id of the location on the map
 let newCentre = null;   // { lat, lon } once the middle of a new area is chosen
 let isOutdated = false; // true if the open location was saved by an older version
-let busy = false;       // true while waiting for OpenStreetMap
+let view = "places";    // or "demand": which tab of the panel is open
 
 // ---------------------------------------------------------------- saved locations
 
@@ -75,7 +76,6 @@ async function openLocation(id) {
     const location = await api.getLocation(id);
     openId = id;
     isOutdated = location.format !== settings.location_format;
-    byId("old-location").hidden = !isOutdated;
     location.neighbourhoods ??= [];     // these are missing from older files
     location.stops ??= [];
     location.scenery ??= [];
@@ -86,15 +86,39 @@ async function openLocation(id) {
     byId("sign-detail").textContent =
       `${inKm(location.radius_m)} radius, ${homes.toLocaleString()} homes, ${location.places.length.toLocaleString()} other places`;
     showLayerList(counts);
+    demand.setLocation(id, location);
     await showSavedList();
+    await showView(isOutdated ? "places" : view);
     showStatus("");
   } catch (error) {
     showStatus(error.message, "warning");
   }
 }
 
+// Switch between the two tabs. Working out the demand is left until it is asked for.
+async function showView(name) {
+  view = name;
+  map.setView(name);
+  for (const tab of document.querySelectorAll("#views button")) tab.setAttribute("aria-pressed", tab.value === name);
+  showSections();
+  if (name === "demand") await demand.show();
+}
+
+for (const tab of document.querySelectorAll("#views button")) {
+  tab.addEventListener("click", () => showView(tab.value).catch((error) => showStatus(error.message, "warning")));
+}
+
+// Only show the parts of the panel that suit what is on the map.
+function showSections({ choosing = false } = {}) {
+  const hasLocation = Boolean(openId) && !choosing;
+  byId("saved").hidden = choosing;
+  byId("views").hidden = !hasLocation || isOutdated;
+  byId("layers").hidden = !hasLocation || view !== "places";
+  byId("demand").hidden = !hasLocation || view !== "demand";
+  byId("old-location").hidden = !hasLocation || !isOutdated;
+}
+
 function showLayerList(counts) {
-  byId("layers").hidden = false;
   byId("category-list").replaceChildren(...[...CATEGORIES].reverse()
     .filter(({ id }) => counts[id]).map((category) => layerSwitch(category, counts[category.id])));
   byId("overlay-list").replaceChildren(...OVERLAYS.map((overlay) => layerSwitch(overlay, counts[overlay.id])));
@@ -133,11 +157,10 @@ byId("stop-picking").addEventListener("click", stopChoosing);
 
 function showWorldMap() {
   map.startChoosing();
-  byId("saved").hidden = byId("layers").hidden = true;      // they belong to the open location
+  showSections({ choosing: true });
   byId("pick-start").hidden = true;
   byId("pick-hint").hidden = false;
   byId("stop-picking").hidden = !openId;
-  byId("old-location").hidden = true;
   showStatus("");
 }
 
@@ -151,7 +174,7 @@ byId("search-form").addEventListener("submit", (event) => {
   });
 });
 
-map.onChooseClick((point) => { if (!busy) chooseCentre(point); });
+map.onChooseClick((point) => { if (!isBusy()) chooseCentre(point); });
 
 function chooseCentre({ lat, lon }, name) {
   showWorldMap();
@@ -212,9 +235,7 @@ function stopChoosing() {
 
 function resetForm() {
   newCentre = null;
-  byId("saved").hidden = false;
-  byId("layers").hidden = !openId;
-  byId("old-location").hidden = !isOutdated;
+  showSections();
   byId("new-location").reset();
   byId("radius").value = START_RADIUS_M;
   byId("new-location").hidden = true;
@@ -224,34 +245,6 @@ function resetForm() {
 }
 
 // ---------------------------------------------------------------- helpers
-
-// Run a slow task with the buttons switched off. The task can return a
-// message to finish with, or { message, style }.
-async function waitFor(message, task) {
-  setBusy(true);
-  showStatus(message);
-  byId("status").scrollIntoView({ block: "nearest" });
-  try {
-    const result = await task();
-    if (result !== undefined) showStatus(result.message ?? result, result.style);
-  } catch (error) {
-    showStatus(error.message, "warning");
-  } finally {
-    setBusy(false);
-    byId("status").scrollIntoView({ block: "nearest" });
-  }
-}
-
-function setBusy(value) {
-  busy = value;
-  document.querySelectorAll(".panel button, #new-location input").forEach((control) => { control.disabled = value; });
-}
-
-function showStatus(message, style = "") {
-  byId("status").textContent = message;
-  byId("status").className = style;
-  byId("status").hidden = !message;
-}
 
 function choiceButton(text, detail, action) {
   const item = document.createElement("li");
@@ -263,22 +256,11 @@ function choiceButton(text, detail, action) {
   return item;
 }
 
-function smallButton(text, action) {
-  const button = Object.assign(document.createElement("button"), { type: "button", textContent: text });
-  button.addEventListener("click", action);
-  return button;
-}
-
-function textSpan(text) {
-  const span = document.createElement("span");
-  span.textContent = text;    // textContent, not innerHTML, so names can't run as code
-  return span;
-}
-
 // ---------------------------------------------------------------- start
 
 async function start() {
   await map.ready;
+  addDemandLayers();
   settings = await api.getSettings();
   checkVersion();
   byId("radius").min = settings.min_radius_m;

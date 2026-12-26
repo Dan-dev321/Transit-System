@@ -21,6 +21,54 @@
       <ul id="saved-list" class="choices"></ul>
     </section>
 
+    <div id="views" class="switch" role="group" aria-label="What to show" hidden>
+      <button type="button" value="places" aria-pressed="true">Places</button>
+      <button type="button" value="demand" aria-pressed="false">People and trips</button>
+    </div>
+
+    <section id="demand" hidden>
+      <p id="demand-summary"></p>
+      <div id="demand-warnings"></div>
+
+      <h2 class="second">Show on the map</h2>
+      <div id="demand-view" class="switch" role="group" aria-label="Show on the map">
+        <button type="button" value="living">Homes</button>
+        <button type="button" value="setting_off">Setting off</button>
+        <button type="button" value="arriving">Arriving</button>
+      </div>
+      <div id="density-key" class="key"></div>
+      <p id="trip-key" class="hint" hidden></p>
+
+      <div class="title-row">
+        <h2 id="hours-title">Trips through the day</h2>
+        <button type="button" id="all-day" class="link" hidden>Whole day</button>
+      </div>
+      <div id="hours" role="group" aria-label="Choose an hour"></div>
+      <div class="hour-labels" aria-hidden="true"><span>00:00</span><span>06:00</span><span>12:00</span><span>18:00</span><span>24:00</span></div>
+
+      <p id="zone-hint" class="hint">Click an area on the map to see where its people go.</p>
+      <div id="zone" hidden>
+        <div class="title-row"><h2 id="zone-name"></h2><button type="button" id="close-zone" class="link">Close</button></div>
+        <p id="zone-facts"></p>
+        <p id="zone-people"></p>
+        <ul id="zone-purposes" class="figures"></ul>
+        <h3 id="zone-connections-title"></h3>
+        <ul id="zone-connections" class="figures"></ul>
+      </div>
+
+      <h2 class="second">Coming and going</h2>
+      <p class="hint">Each is a percentage of the residents, so 300% means three visitors for every resident.</p>
+      <div id="flows"></div>
+
+      <details>
+        <summary>Trips by purpose, and who lives here</summary>
+        <h3>Trips on this day</h3>
+        <ul id="purposes" class="figures"></ul>
+        <h3>Residents</h3>
+        <ul id="groups" class="figures"></ul>
+      </details>
+    </section>
+
     <section id="layers" hidden>
       <h2>Buildings by purpose</h2>
       <div id="category-list"></div>
