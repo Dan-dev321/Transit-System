@@ -1,0 +1,84 @@
+// The garage: the types of vehicle that a plan's routes can use.
+
+import { change, network, run, vehicleCalled } from "./plan.js";
+import { badge, byId, inputBox, redraw, smallButton, textSpan } from "./ui.js";
+
+// The limits are the same as those in transit/vehicles.py.
+const NUMBERS = [
+  { id: "seats", label: "Seats", least: 1, most: 1500, step: 1 },
+  { id: "standing", label: "Room to stand", least: 0, most: 1500, step: 1 },
+  { id: "litres_per_100km", label: "Fuel for 100 km", unit: "litres", least: 0, most: 500, step: 1 },
+  { id: "repairs_per_km", label: "Repairs and tyres", unit: "€ a km", least: 0, most: 100, step: 0.05 },
+  { id: "cost_per_day", label: "Owning one", unit: "€ a day", least: 0, most: 100_000, step: 5 },
+  { id: "top_speed_kph", label: "Top speed", unit: "km/h", least: 5, most: 400, step: 5 },
+  { id: "seconds_at_stop", label: "Time at each stop", unit: "seconds", least: 0, most: 600, step: 5 },
+];
+
+const opened = new Set();       // ids of the vehicles whose numbers are showing
+
+export function drawGarage() {
+  const garage = byId("garage");
+  redraw(garage, () => garage.replaceChildren(
+    Object.assign(document.createElement("p"), { className: "hint", textContent: `The vehicles that routes in ${network().name} can use.` }),
+    ...network().garage.map(drawVehicle),
+    smallButton("Add a vehicle", addVehicle),
+  ));
+}
+
+const changeVehicle = (id, edit) => run(() => change((copy) => edit(vehicleCalled(id, copy))));
+
+function drawVehicle(vehicle) {
+  const { id, name, seats, standing } = vehicle;
+  const box = document.createElement("details");
+  box.className = "vehicle";
+  box.open = opened.has(id);
+  box.addEventListener("toggle", () => { if (box.open) opened.add(id); else opened.delete(id); });
+
+  const summary = document.createElement("summary");
+  const users = network().routes.filter((route) => route.vehicle === id);
+  const list = document.createElement("span");
+  list.className = "badges";
+  list.append(...users.map((route) => badge(route)));
+  summary.append(textSpan(name), textSpan(`Room for ${seats + standing}`), list);
+
+  const title = inputBox({ id: `${id}-name`, value: name, maxLength: 40 }, (text, input) => {
+    input.value = text.trim() || name;
+    changeVehicle(id, (copy) => { copy.name = text.trim() || name; });
+  });
+  title.setAttribute("aria-label", "Name of the vehicle");
+  const rows = NUMBERS.map(({ id: number, label, unit = "", least, most, step }) => {
+    const row = document.createElement("div");
+    row.className = "setting";
+    const input = inputBox({ type: "number", id: `${id}-${number}`, min: least, max: most, step, value: vehicle[number] }, (text, target) => {
+      const typed = text === "" ? vehicle[number] : Number(text);
+      const wanted = Math.min(most, Math.max(least, step === 1 ? Math.round(typed) : typed));
+      target.value = wanted;
+      changeVehicle(id, (copy) => { copy[number] = wanted; });
+    });
+    const amount = document.createElement("div");
+    amount.className = "amount";
+    amount.append(input, textSpan(unit));
+    row.append(Object.assign(document.createElement("label"), { htmlFor: input.id, textContent: label }), amount);
+    return row;
+  });
+
+  box.append(summary, title, ...rows);
+  if (users.length) {
+    box.append(Object.assign(document.createElement("p"), { className: "hint", textContent: "To remove it, first give its routes another vehicle." }));
+  } else if (network().garage.length > 1) {
+    box.append(smallButton("Remove", () => run(() => change((copy) => {
+      copy.garage = copy.garage.filter((other) => other.id !== id);
+    }))));
+  }
+  return box;
+}
+
+function addVehicle() {
+  run(async () => {
+    const { garage } = network();
+    const numbers = garage.map(({ id }) => Number(id.replace("v", "")) || 0);
+    const id = `v${Math.max(0, ...numbers) + 1}`;
+    opened.add(id);
+    await change((copy) => copy.garage.push({ ...copy.garage[0], id, name: "New vehicle" }));
+  });
+}

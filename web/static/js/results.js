@@ -1,0 +1,139 @@
+// Who uses the network: the Results drawer, and what it shows on the map.
+
+import * as api from "./api.js";
+import { network, onPlanChange, plan } from "./plan.js";
+import * as drawing from "./results-map.js";
+import { isOpen, onScreenChange } from "./screen.js";
+import { badge, byId, euros, figures, roughly, showStatus, textSpan } from "./ui.js";
+
+let latest = 0;             // counts requests, so that a slow old answer is ignored
+let working = false;
+let results = null;         // null until they have been worked out for this plan
+let resultsFor = null;      // the plan they belong to
+let location = null;
+let view = "routes";        // "routes", "walking" or "passengers"
+const listeners = [];
+
+export const current = () => results;
+export const isWorking = () => working;
+export const forRoute = (id) => results?.lines[id];
+export const onResults = (action) => listeners.push(action);
+export const setLocation = (opened) => { location = opened; };
+
+// Work out the passengers again. The old figures stay, faded, until the new ones arrive.
+async function refresh() {
+  const number = ++latest;
+  const planName = `${plan.locationId}/${plan.id}`;
+  if (!plan.answer || resultsFor !== planName) results = null;
+  working = Boolean(plan.answer);
+  draw();
+  if (!plan.answer) return;
+  try {
+    const answer = await api.getPassengers(plan.locationId, plan.id);
+    if (number !== latest) return;
+    results = answer;
+    resultsFor = planName;
+  } catch (error) {
+    if (number === latest) showStatus(error.message, "warning");
+  }
+  if (number !== latest) return;
+  working = false;
+  draw();
+  for (const listener of listeners) listener();
+}
+
+function draw() {
+  byId("results").classList.toggle("out-of-date", working);
+  drawView();
+  if (!results || !isOpen("results")) return;
+  const { riders, share, cost, income, cost_each, vehicles_each } = results;
+  const profit = income - cost;
+  byId("riders").textContent = roughly(riders);
+  byId("riders-share").textContent = `journeys on a typical weekday, ${share}% of the trips that could switch`;
+  fill("money-figures", [
+    ["Fares", euros(income)],
+    ["Running costs", euros(cost)],
+    [profit < 0 ? "Loss" : "Profit", euros(Math.abs(profit))],
+    ...(cost_each === null ? [] : [["Cost for each journey", euros(cost_each, 2)]]),
+  ]);
+  fill("journey-figures", riders < 1 ? [["Nobody travels yet", ""]] : [
+    ["Average walk, both ends", minutes(results.walk_min)],
+    ["Average wait", minutes(results.wait_min)],
+    ["Average ride", minutes(results.ride_min)],
+    ["Journeys with a change", `${Math.round(Math.max(0, vehicles_each - 1) * 100)}%`],
+  ]);
+  fill("reach-figures", [
+    [`Residents within a ${results.easy_walk_min}-minute walk of a stop`, `${Math.round(results.easy_walk_percent)}%`],
+    [`Residents more than ${results.longest_walk_min} minutes away`, `${Math.round(results.too_far_percent)}%`],
+  ]);
+  fill("riders-by-purpose", results.by_purpose.map(({ label, people }) => [label, roughly(people)]));
+  fill("far-areas", results.far_areas.map(({ label, people }) => [label, roughly(people)]));
+  byId("far-areas-block").hidden = results.far_areas.length === 0;
+  byId("result-warnings").replaceChildren(...results.warnings.map((text) =>
+    Object.assign(document.createElement("p"), { className: "warning", textContent: text })));
+  drawRoutes();
+  drawHours();
+}
+
+const minutes = (value) => `${Math.round(value)} min`;
+const fill = (id, rows) => byId(id).replaceChildren(...figures(rows).children);
+
+function drawRoutes() {
+  const routes = network().routes.filter(({ id }) => results.lines[id]);
+  byId("route-results-block").hidden = routes.length === 0;
+  byId("route-results").tBodies[0].replaceChildren(...routes.map((route) => {
+    const { boardings, income, cost } = results.lines[route.id];
+    const row = document.createElement("tr");
+    for (const content of [badge(route), roughly(boardings), euros(income), euros(cost)]) row.insertCell().append(content);
+    return row;
+  }));
+}
+
+function drawHours() {
+  const busiest = Math.max(...results.by_hour, 1);
+  byId("rider-hours").replaceChildren(...results.by_hour.map((riders, hour) => {
+    const bar = document.createElement("div");
+    bar.title = `${hour}:00 to ${hour + 1}:00, ${roughly(riders)} journeys`;
+    bar.append(Object.assign(document.createElement("i"), { style: `height: ${100 * riders / busiest}%` }));
+    return bar;
+  }));
+}
+
+// ---------------------------------------------------------------- what the map shows
+
+for (const button of document.querySelectorAll("#result-view button")) {
+  button.addEventListener("click", () => {
+    view = button.value;
+    drawView();
+  });
+}
+
+// The map only changes while the drawer is open, so that closing it brings the routes back.
+function drawView() {
+  const shown = results && isOpen("results") ? view : "routes";
+  for (const button of document.querySelectorAll("#result-view button")) {
+    button.setAttribute("aria-pressed", button.value === view);
+  }
+  const key = byId("result-key");
+  key.hidden = shown === "routes";
+  if (shown === "walking") {
+    key.replaceChildren("Walk from home to the nearest stop",
+      ...drawing.showWalking(location, results).map(({ color, label }) => {
+        const row = document.createElement("div");
+        const swatch = textSpan("");
+        swatch.className = "swatch";
+        swatch.style.background = swatch.style.borderColor = color;
+        row.append(swatch, label);
+        return row;
+      }));
+  } else if (shown === "passengers") {
+    const busiest = drawing.showPassengers(results);
+    key.replaceChildren(busiest ? `Wider lines carry more people, up to ${roughly(busiest)} a day in one direction. Yellow circles show where they get on.`
+      : "Nobody is using these routes yet.");
+  } else {
+    drawing.clear();
+  }
+}
+
+onPlanChange(refresh);
+onScreenChange((now, before) => { if (now.drawer !== before.drawer) draw(); });
