@@ -1,4 +1,4 @@
-"""Turn OpenStreetMap's raw answer into our Road and Place objects.
+"""Turn OpenStreetMap's raw answer into the objects in location.py.
 
 OpenStreetMap has three types of element:
   node      a single point
@@ -6,10 +6,15 @@ OpenStreetMap has three types of element:
   relation  a group of ways, such as a building with a courtyard
 """
 from collections import Counter
+from itertools import count
 
-from transit.geometry import Point, distance_m, path_length_m, polygon_area_m2
-from transit.land_use import categorise
-from transit.location import Place, Road
+from transit.coast import sea_shapes
+from transit.geometry import (
+    Point, clip_line_to_circle, distance_m, path_length_m, polygon_area_m2,
+)
+from transit.land_use import AREA_SCENERY, LINE_SCENERY, categorise, scenery_kind, stop_kind
+from transit.location import Place, Road, Scenery, Stop
+from transit.osm_shapes import is_closed, lines_of, polygons_of
 
 # Road types a bus could use, with a speed (km/h) for when no limit is recorded.
 DEFAULT_SPEED_KPH = {
@@ -28,11 +33,15 @@ def parse_roads(elements: list[dict], centre: Point, radius_m: float) -> list[Ro
 
     One OpenStreetMap way can run the whole length of a street, past many side
     roads. Buses need to be able to turn at each of those, so we cut it there.
+    Roads are also cut where they cross the edge of the circle.
     """
     ways = [e for e in elements if e["type"] == "way" and buses_allowed(e.get("tags", {}))]
 
     # A node used more than once is a place where roads meet.
     times_used = Counter(node for way in ways for node in way["nodes"])
+
+    # Cutting at the circle makes road ends that OpenStreetMap has no id for.
+    new_ids = count(-1, step=-1)
 
     roads = []
     for way in ways:
@@ -45,8 +54,10 @@ def parse_roads(elements: list[dict], centre: Point, radius_m: float) -> list[Ro
             is_last = i == len(nodes) - 1
             if times_used[nodes[i]] > 1 or is_last:
                 piece = points[piece_start:i + 1]
-                if _touches_circle(piece, centre, radius_m):
-                    roads.append(_make_road(nodes[piece_start], nodes[i], piece, details))
+                for part in clip_line_to_circle(piece, centre, radius_m):
+                    start = nodes[piece_start] if part[0] == piece[0] else next(new_ids)
+                    end = nodes[i] if part[-1] == piece[-1] else next(new_ids)
+                    roads.append(_make_road(start, end, part, details))
                 piece_start = i
     return roads
 
@@ -105,10 +116,6 @@ def _make_road(start: int, end: int, points: list[Point], details: dict) -> Road
                 length_m=round(path_length_m(points), 1), **details)
 
 
-def _touches_circle(points: list[Point], centre: Point, radius_m: float) -> bool:
-    return any(distance_m(centre, point) <= radius_m for point in points)
-
-
 # ---------------------------------------------------------------- places
 
 def parse_places(elements: list[dict], centre: Point, radius_m: float) -> list[Place]:
@@ -119,39 +126,29 @@ def parse_places(elements: list[dict], centre: Point, radius_m: float) -> list[P
         found = categorise(tags)
         if found is None:
             continue
-        outlines = _outlines(element)
-        if not outlines:
+
+        if element["type"] == "node":
+            outlines, points = [], [(element["lat"], element["lon"])]
+        else:
+            lines = lines_of(element)
+            outlines = [line for line in lines if is_closed(line)]
+            points = [point for line in lines for point in line]
+        if not points:
             continue
-        lat, lon = _middle([point for outline in outlines for point in outline])
+        lat, lon = _middle(points)
         if distance_m(centre, (lat, lon)) > radius_m:
             continue
 
-        # Only a closed shape, which ends where it began, has an area.
-        is_closed = all(len(o) > 3 and o[0] == o[-1] for o in outlines)
-        area = sum(polygon_area_m2(o) for o in outlines) if is_closed else 0
         category, tag = found
         places.append(Place(
             lat=round(lat, 6), lon=round(lon, 6), category=category, tag=tag,
             is_building=tags.get("building", "no") != "no",
             name=tags.get("name", ""),
-            area_m2=round(area, 1) or None,
+            area_m2=round(sum(map(polygon_area_m2, outlines)), 1) or None,
             levels=_read_number(tags.get("building:levels")),
+            outline=max(outlines, key=polygon_area_m2, default=None),
         ))
     return places
-
-
-def _outlines(element: dict) -> list[list[Point]]:
-    """The shapes that make up an element. A single point is a shape of length 1."""
-    if element["type"] == "node":
-        return [[(element["lat"], element["lon"])]]
-    if element["type"] == "way":
-        lines = [element.get("geometry", [])]
-    else:
-        lines = [member.get("geometry", []) for member in element.get("members", [])
-                 if member["type"] == "way" and member.get("role") != "inner"]
-    # OpenStreetMap leaves gaps (None) where part of a shape is missing.
-    outlines = [[(p["lat"], p["lon"]) for p in line if p] for line in lines]
-    return [outline for outline in outlines if outline]
 
 
 def _middle(points: list[Point]) -> Point:
@@ -165,3 +162,40 @@ def _read_number(text: str | None) -> float | None:
         return float(text)
     except (TypeError, ValueError):
         return None
+
+
+# ---------------------------------------------------------------- stops and scenery
+
+def parse_stops(elements: list[dict], centre: Point, radius_m: float) -> list[Stop]:
+    """Find the stations and stops that already exist."""
+    stops = []
+    for element in elements:
+        tags = element.get("tags", {})
+        kind = stop_kind(tags)
+        if kind is None:
+            continue
+        points = ([(element["lat"], element["lon"])] if element["type"] == "node"
+                  else [point for line in lines_of(element) for point in line])
+        if points and distance_m(centre, _middle(points)) <= radius_m:
+            lat, lon = _middle(points)
+            stops.append(Stop(lat=round(lat, 6), lon=round(lon, 6), kind=kind, name=tags.get("name", "")))
+    return stops
+
+
+def parse_scenery(elements: list[dict], centre: Point, radius_m: float) -> list[Scenery]:
+    """Collect the water, greenery, railways and districts to draw in the background."""
+    scenery, coastlines = [], []
+    for element in elements:
+        tags = element.get("tags", {})
+        if element["type"] == "node":
+            continue
+        if tags.get("natural") == "coastline":
+            coastlines += lines_of(element)
+            continue
+        kind = scenery_kind(tags)
+        if kind in AREA_SCENERY.values() and categorise(tags) is None:
+            scenery += [Scenery(kind, polygon) for polygon in polygons_of(element)]
+        elif kind in LINE_SCENERY.values():
+            scenery += [Scenery(kind, [part]) for line in lines_of(element)
+                        for part in clip_line_to_circle(line, centre, radius_m)]
+    return scenery + [Scenery("water", sea) for sea in sea_shapes(coastlines, centre, radius_m)]
