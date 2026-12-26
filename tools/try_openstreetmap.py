@@ -29,6 +29,8 @@ try:
     print("3. Downloading it")
     location = osm.download_location(place, lat, lon, radius_m)
     print(f"   {len(location.roads)} roads, {sum(r.one_way for r in location.roads)} of them one-way")
+    print(f"   {sum(g.homes for g in location.neighbourhoods)} homes in {len(location.neighbourhoods)} neighbourhoods")
+    print(f"   {len(location.stops)} stops, scenery: {dict(Counter(s.kind for s in location.scenery))}")
     for category, number in Counter(p.category for p in location.places).most_common():
         print(f"   {number:6} {category}")
 except osm.OpenStreetMapError as error:
