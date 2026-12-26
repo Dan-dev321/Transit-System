@@ -4,7 +4,7 @@ Choose anywhere in the world, design a public transport network for it, and watc
 
 The project is being built in stages:
 
-1. **Location data** (done): find a place, choose a radius, and see its roads and buildings
+1. **Location data** (done): find a place, choose a radius, and see its roads, neighbourhoods, buildings and landmarks
 2. Demand: estimate who lives where and when they travel
 3. Network and simulation: stops, routes, buses and passengers
 4. Sandbox mode: draw routes on the map and watch them run
@@ -17,7 +17,7 @@ You need Python 3.10 or newer.
     pip install -r requirements.txt
     python run.py
 
-Your browser opens with the Kilkenny example. To remove a saved location, delete its file from `data/locations`.
+Your browser opens with a world map. Search for a place or click the map, choose a radius and press **Download**. To remove a saved location, press the × beside it.
 
 ## Where things are
 
@@ -32,4 +32,4 @@ Your browser opens with the Kilkenny example. To remove a saved location, delete
 
 ## Credits
 
-Map data © [OpenStreetMap](https://www.openstreetmap.org/copyright) contributors, available under the Open Database Licence. The map uses [Leaflet](https://leafletjs.com) and the Overpass typeface; their licences are in `web/static/vendor`.
+Map data © [OpenStreetMap](https://www.openstreetmap.org/copyright) contributors, available under the Open Database Licence. The map uses [MapLibre](https://maplibre.org) and the Overpass typeface; their licences are in `web/static/vendor`.

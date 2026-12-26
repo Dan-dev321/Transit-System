@@ -6,4 +6,5 @@ __pycache__/
 
 # Downloaded locations stay on your computer; only the Kilkenny example is shared
 data/locations/*
+!data/locations/.gitkeep
 !data/locations/kilkenny.json

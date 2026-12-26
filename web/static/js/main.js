@@ -2,15 +2,17 @@
 
 import * as api from "./api.js";
 import * as map from "./map.js";
-import { ROAD_LAYERS, PLACE_LAYERS } from "./layers.js";
+import { CATEGORIES, OVERLAYS } from "./layers.js";
 
 const START_RADIUS_M = 2000;
+const DOWNLOADING = "Downloading. A town takes seconds; a city can take a few minutes.";
 const byId = (id) => document.getElementById(id);
 const inKm = (metres) => `${(metres / 1000).toFixed(1)} km`;
 
 let settings;
 let openId = null;      // id of the location on the map
-let newCentre = null;   // { lat, lon } while a new location is being chosen
+let newCentre = null;   // { lat, lon } once the middle of a new area is chosen
+let isOutdated = false; // true if the open location was saved by an older version
 let busy = false;       // true while waiting for OpenStreetMap
 
 // ---------------------------------------------------------------- saved locations
@@ -18,11 +20,53 @@ let busy = false;       // true while waiting for OpenStreetMap
 async function showSavedList() {
   const saved = await api.getSavedLocations();
   byId("saved-list").replaceChildren(...saved.map((location) => {
-    const button = choiceButton(location.name, inKm(location.radius_m), () => openLocation(location.id));
-    button.firstChild.setAttribute("aria-current", location.id === openId);
-    return button;
+    const row = choiceButton(location.name, inKm(location.radius_m), () => openLocation(location.id));
+    row.firstChild.setAttribute("aria-current", location.id === openId);
+    const remove = smallButton("×", () => askToDelete(row, location));
+    remove.className = "remove";
+    remove.title = `Delete ${location.name}`;
+    remove.setAttribute("aria-label", remove.title);
+    row.append(remove);
+    return row;
   }));
   return saved;
+}
+
+// Swap the row for a question, so that one stray click can't delete anything.
+function askToDelete(row, location) {
+  const question = document.createElement("li");
+  question.className = "confirm";
+  const keep = smallButton("Keep", () => {
+    question.replaceWith(row);
+    row.lastChild.focus();
+  });
+  question.append(textSpan(`Delete ${location.name}?`), smallButton("Delete", () => deleteLocation(location.id)), keep);
+  row.replaceWith(question);
+  keep.focus();
+}
+
+function deleteLocation(id) {
+  waitFor("Deleting…", async () => {
+    await api.deleteLocation(id);
+    if (id === openId) await openAnother();
+    else await showSavedList();
+    return "";
+  });
+}
+
+// The open location has gone, so show the first of the others, or the world map.
+async function openAnother() {
+  openId = null;
+  isOutdated = false;
+  map.closeLocation();
+  const saved = await showSavedList();
+  if (saved.length) {
+    await openLocation(saved[0].id);
+  } else {
+    byId("sign-name").textContent = "Transit System";
+    byId("sign-detail").textContent = "Choose a location to begin";
+    showWorldMap();
+  }
 }
 
 async function openLocation(id) {
@@ -30,10 +74,17 @@ async function openLocation(id) {
   try {
     const location = await api.getLocation(id);
     openId = id;
+    isOutdated = location.format !== settings.location_format;
+    byId("old-location").hidden = !isOutdated;
+    location.neighbourhoods ??= [];     // these are missing from older files
+    location.stops ??= [];
+    location.scenery ??= [];
+    resetForm();
     const counts = map.showLocation(location);
     byId("sign-name").textContent = location.name;
+    const homes = location.neighbourhoods.reduce((total, group) => total + group.homes, 0);
     byId("sign-detail").textContent =
-      `${inKm(location.radius_m)} radius, ${location.places.length.toLocaleString()} places`;
+      `${inKm(location.radius_m)} radius, ${homes.toLocaleString()} homes, ${location.places.length.toLocaleString()} other places`;
     showLayerList(counts);
     await showSavedList();
     showStatus("");
@@ -44,22 +95,51 @@ async function openLocation(id) {
 
 function showLayerList(counts) {
   byId("layers").hidden = false;
-  byId("layer-list").replaceChildren(...[...ROAD_LAYERS, ...PLACE_LAYERS]
-    .filter(({ id }) => counts[id] > 0)
-    .map(({ id, label, color, width }) => {
-      const row = document.createElement("label");
-      row.className = "layer";
-      const checkbox = Object.assign(document.createElement("input"), { type: "checkbox", checked: map.isLayerVisible(id) });
-      checkbox.addEventListener("change", () => map.setLayerVisible(id, checkbox.checked));
-      const swatch = document.createElement("span");
-      swatch.className = width ? "swatch road" : "swatch";
-      swatch.style.background = color;
-      row.append(checkbox, swatch, textSpan(label), textSpan(counts[id].toLocaleString()));
-      return row;
-    }));
+  byId("category-list").replaceChildren(...[...CATEGORIES].reverse()
+    .filter(({ id }) => counts[id]).map((category) => layerSwitch(category, counts[category.id])));
+  byId("overlay-list").replaceChildren(...OVERLAYS.map((overlay) => layerSwitch(overlay, counts[overlay.id])));
+}
+
+function layerSwitch({ id, label, color, edge }, count) {
+  const row = document.createElement("label");
+  row.className = "layer";
+  const checkbox = Object.assign(document.createElement("input"), { type: "checkbox", checked: map.isLayerVisible(id) });
+  checkbox.addEventListener("change", () => map.setLayerVisible(id, checkbox.checked));
+  row.append(checkbox);
+  if (color) {
+    const swatch = document.createElement("span");
+    swatch.className = "swatch";
+    swatch.style.background = color;
+    swatch.style.borderColor = edge;
+    row.append(swatch);
+  }
+  row.append(textSpan(label), textSpan(count?.toLocaleString() ?? ""));
+  return row;
+}
+
+for (const id of ["download-again", "update-location"]) {
+  byId(id).addEventListener("click", () => {
+    waitFor(DOWNLOADING, async () => {
+      await api.downloadAgain(openId);
+      await openLocation(openId);
+    });
+  });
 }
 
 // ---------------------------------------------------------------- choosing a new location
+
+byId("pick-on-map").addEventListener("click", showWorldMap);
+byId("stop-picking").addEventListener("click", stopChoosing);
+
+function showWorldMap() {
+  map.startChoosing();
+  byId("saved").hidden = byId("layers").hidden = true;      // they belong to the open location
+  byId("pick-start").hidden = true;
+  byId("pick-hint").hidden = false;
+  byId("stop-picking").hidden = !openId;
+  byId("old-location").hidden = true;
+  showStatus("");
+}
 
 byId("search-form").addEventListener("submit", (event) => {
   event.preventDefault();
@@ -71,18 +151,18 @@ byId("search-form").addEventListener("submit", (event) => {
   });
 });
 
-map.onMapClick((point) => { if (!busy) chooseCentre(point); });
+map.onChooseClick((point) => { if (!busy) chooseCentre(point); });
 
 function chooseCentre({ lat, lon }, name) {
+  showWorldMap();
   newCentre = { lat, lon };
   if (name) byId("new-name").value = name;
   byId("search-results").replaceChildren();
-  byId("pick-hint").textContent = "Click the map to move the circle.";
+  byId("pick-hint").hidden = true;
   byId("new-location").hidden = false;
-  showStatus("");
   showRadius();
   // Only move the map after a search. After a click, the person is already there.
-  map.showNewCircle(newCircle(), { zoomTo: Boolean(name) });
+  map.showNewArea(newCircle(), { zoomTo: Boolean(name) });
 }
 
 function newCircle() {
@@ -99,11 +179,11 @@ function showRadius() {
 byId("radius").addEventListener("input", () => {
   showRadius();
   showStatus("");       // an earlier size check no longer applies
-  map.showNewCircle(newCircle());
+  map.showNewArea(newCircle());
 });
 
 // "change" fires once the slider is let go, so the map doesn't jump about mid-drag.
-byId("radius").addEventListener("change", () => map.showNewCircle(newCircle(), { zoomTo: true }));
+byId("radius").addEventListener("change", () => map.showNewArea(newCircle(), { zoomTo: true }));
 
 byId("check-size").addEventListener("click", () => {
   waitFor("Counting roads and buildings…", async () => {
@@ -115,9 +195,8 @@ byId("check-size").addEventListener("click", () => {
 
 byId("new-location").addEventListener("submit", (event) => {
   event.preventDefault();
-  waitFor("Downloading. A town takes seconds; a city can take a few minutes.", async () => {
+  waitFor(DOWNLOADING, async () => {
     const { id } = await api.downloadLocation(newCircle(), byId("new-name").value);
-    stopChoosing();
     await openLocation(id);
   });
 });
@@ -125,13 +204,23 @@ byId("new-location").addEventListener("submit", (event) => {
 byId("cancel").addEventListener("click", stopChoosing);
 
 function stopChoosing() {
+  resetForm();
+  map.stopChoosing();
+  if (!openId) showWorldMap();      // there is no location to go back to
+  showStatus("");
+}
+
+function resetForm() {
   newCentre = null;
-  map.clearNewCircle();
+  byId("saved").hidden = false;
+  byId("layers").hidden = !openId;
+  byId("old-location").hidden = !isOutdated;
   byId("new-location").reset();
   byId("radius").value = START_RADIUS_M;
   byId("new-location").hidden = true;
-  byId("pick-hint").textContent = "Search for a place, or click anywhere on the map.";
-  showStatus("");
+  byId("search-results").replaceChildren();
+  byId("pick-start").hidden = false;
+  byId("pick-hint").hidden = true;
 }
 
 // ---------------------------------------------------------------- helpers
@@ -141,6 +230,7 @@ function stopChoosing() {
 async function waitFor(message, task) {
   setBusy(true);
   showStatus(message);
+  byId("status").scrollIntoView({ block: "nearest" });
   try {
     const result = await task();
     if (result !== undefined) showStatus(result.message ?? result, result.style);
@@ -148,6 +238,7 @@ async function waitFor(message, task) {
     showStatus(error.message, "warning");
   } finally {
     setBusy(false);
+    byId("status").scrollIntoView({ block: "nearest" });
   }
 }
 
@@ -172,6 +263,12 @@ function choiceButton(text, detail, action) {
   return item;
 }
 
+function smallButton(text, action) {
+  const button = Object.assign(document.createElement("button"), { type: "button", textContent: text });
+  button.addEventListener("click", action);
+  return button;
+}
+
 function textSpan(text) {
   const span = document.createElement("span");
   span.textContent = text;    // textContent, not innerHTML, so names can't run as code
@@ -181,12 +278,23 @@ function textSpan(text) {
 // ---------------------------------------------------------------- start
 
 async function start() {
+  await map.ready;
   settings = await api.getSettings();
+  checkVersion();
   byId("radius").min = settings.min_radius_m;
   byId("radius").max = settings.max_radius_m;
   byId("radius").value = START_RADIUS_M;
   const saved = await showSavedList();
   if (saved.length) await openLocation(saved[0].id);
+  else showWorldMap();
+}
+
+// After an update, an old copy of the server can still be running in another terminal.
+// It would send this new page data in the old form, so stop and explain instead.
+function checkVersion() {
+  if (settings.version !== api.VERSION) {
+    throw new Error("An older copy of the app is still running. Press Ctrl+C in every terminal, run python run.py again, then reload this page.");
+  }
 }
 
 start().catch((error) => showStatus(error.message, "warning"));

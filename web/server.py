@@ -3,11 +3,20 @@
 Each function below answers one address. There should be no transit logic here:
 if a calculation is needed, it belongs in the transit package.
 """
-import json
+import mimetypes
 
-from flask import Flask, jsonify, request
+from flask import Flask, jsonify, request, send_file
 
 from transit import area_size, openstreetmap, storage
+from transit.location import FORMAT
+
+# Must match VERSION in static/js/api.js. If an old copy of this server is still running
+# after an update, the page notices the difference and says so.
+VERSION = 4
+
+# Some Windows computers have these set wrongly, and browsers then refuse to run them.
+mimetypes.add_type("text/javascript", ".js")
+mimetypes.add_type("text/javascript", ".mjs")
 
 
 class BadRequest(Exception):
@@ -23,7 +32,8 @@ def create_app(locations_folder=storage.LOCATIONS_FOLDER) -> Flask:
 
     @app.get("/api/settings")
     def settings():
-        return jsonify(min_radius_m=area_size.MIN_RADIUS_M,
+        return jsonify(version=VERSION, location_format=FORMAT,
+                       min_radius_m=area_size.MIN_RADIUS_M,
                        max_radius_m=area_size.MAX_RADIUS_M,
                        large_radius_m=area_size.LARGE_RADIUS_M)
 
@@ -31,20 +41,17 @@ def create_app(locations_folder=storage.LOCATIONS_FOLDER) -> Flask:
 
     @app.get("/api/locations")
     def list_locations():
-        summaries = []
-        for location_id in storage.list_ids(locations_folder):
-            path = locations_folder / f"{location_id}.json"
-            saved = json.loads(path.read_text(encoding="utf-8"))
-            summaries.append({"id": location_id, "name": saved["name"],
-                              "radius_m": saved["radius_m"]})
-        return jsonify(summaries)
+        return jsonify(storage.list_summaries(locations_folder))
 
     @app.get("/api/locations/<location_id>")
     def get_location(location_id):
-        try:
-            return jsonify(storage.load_location(location_id, locations_folder))
-        except KeyError:
-            return jsonify(error="That location is not saved on this computer."), 404
+        # The file is already in the form the page needs, so send it as it is.
+        return send_file(storage.location_file(location_id, locations_folder), max_age=0)
+
+    @app.delete("/api/locations/<location_id>")
+    def delete_location(location_id):
+        storage.delete_location(location_id, locations_folder)
+        return jsonify(id=location_id)
 
     # ------------------------------------------------ adding a location
 
@@ -70,7 +77,18 @@ def create_app(locations_folder=storage.LOCATIONS_FOLDER) -> Flask:
         location = openstreetmap.download_location(name, lat, lon, radius_m)
         return jsonify(id=storage.save_location(location, locations_folder)), 201
 
+    @app.post("/api/locations/<location_id>/download-again")
+    def download_again(location_id):
+        old = storage.load_location(location_id, locations_folder)
+        new = openstreetmap.download_location(old.name, old.lat, old.lon, old.radius_m)
+        storage.write_location(location_id, new, locations_folder)
+        return jsonify(id=location_id)
+
     # ------------------------------------------------ errors
+
+    @app.errorhandler(KeyError)
+    def location_not_found(error):
+        return jsonify(error="That location is not saved on this computer."), 404
 
     @app.errorhandler(BadRequest)
     def bad_request(error):

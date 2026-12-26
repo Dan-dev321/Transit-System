@@ -8,12 +8,13 @@ It is kept so you can see where that file came from.
 import ast
 import json
 import sys
+from dataclasses import replace
 from pathlib import Path
 
 import networkx as nx
 
 sys.path.insert(0, str(Path(__file__).parent.parent))   # so `transit` can be found
-from transit.geometry import distance_m, path_length_m
+from transit.geometry import clip_line_to_circle, distance_m, path_length_m
 from transit.land_use import categorise
 from transit.location import Location, Place, Road
 from transit.storage import save_location
@@ -62,13 +63,25 @@ def read_places(path: str) -> list[Place]:
     return places
 
 
+def cut_to_circle(roads: list[Road], centre, radius_m: float) -> list[Road]:
+    cut_roads, new_id = [], -1
+    for road in roads:
+        for part in clip_line_to_circle(road.points, centre, radius_m):
+            start, end = road.start, road.end
+            if part[0] != road.points[0]:
+                start, new_id = new_id, new_id - 1
+            if part[-1] != road.points[-1]:
+                end, new_id = new_id, new_id - 1
+            cut_roads.append(replace(road, start=start, end=end, points=part,
+                                     length_m=round(path_length_m(part), 1)))
+    return cut_roads
+
+
 if __name__ == "__main__":
-    roads, places = read_roads(sys.argv[1]), read_places(sys.argv[2])
-    points = [p for road in roads for p in road.points] + [(p.lat, p.lon) for p in places]
-    lats, lons = zip(*points)
-    centre = ((min(lats) + max(lats)) / 2, (min(lons) + max(lons)) / 2)
-    radius_m = max(distance_m(centre, point) for point in points)
-    location = Location(name="Kilkenny", lat=round(centre[0], 6), lon=round(centre[1], 6),
-                        radius_m=round(radius_m + 50, -2), source="OpenStreetMap (original project files)",
-                        saved_on="2026-12-24", roads=roads, places=places)
-    print(f"Saved {save_location(location)}: {len(roads)} roads, {len(places)} places, radius {location.radius_m} m")
+    centre, radius_m = (52.654128, -7.244922), 3000      # holds 99% of the places
+    roads = cut_to_circle(read_roads(sys.argv[1]), centre, radius_m)
+    places = [p for p in read_places(sys.argv[2]) if distance_m(centre, (p.lat, p.lon)) <= radius_m]
+    location = Location(name="Kilkenny", lat=centre[0], lon=centre[1], radius_m=radius_m,
+                        source="OpenStreetMap (original project files)", saved_on="2026-12-24",
+                        roads=roads, places=places)
+    print(f"Saved {save_location(location)}: {len(roads)} roads, {len(places)} places")

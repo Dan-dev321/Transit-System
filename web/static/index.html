@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Transit System</title>
   <link rel="icon" href="data:,">
-  <link rel="stylesheet" href="/static/vendor/leaflet.css">
+  <link rel="stylesheet" href="/static/vendor/maplibre-gl.css">
   <link rel="stylesheet" href="/static/css/style.css">
 </head>
 <body>
@@ -16,14 +16,17 @@
       <p id="sign-detail">Choose a location to begin</p>
     </header>
 
-    <section>
+    <section id="saved">
       <h2>Saved locations</h2>
       <ul id="saved-list" class="choices"></ul>
     </section>
 
     <section id="layers" hidden>
-      <h2>On the map</h2>
-      <div id="layer-list"></div>
+      <h2>Buildings by purpose</h2>
+      <div id="category-list"></div>
+      <h2 class="second">Show on the map</h2>
+      <div id="overlay-list"></div>
+      <button type="button" id="download-again">Download again</button>
     </section>
 
     <section>
@@ -33,7 +36,8 @@
         <button>Search</button>
       </form>
       <ul id="search-results" class="choices"></ul>
-      <p id="pick-hint" class="hint">Search for a place, or click anywhere on the map.</p>
+      <div id="pick-start" class="or">or <button type="button" id="pick-on-map">Pick on the map</button></div>
+      <p id="pick-hint" class="hint" hidden>Move the map, then click the middle of the area you want. <button type="button" id="stop-picking" class="link">Back to the location</button></p>
 
       <form id="new-location" hidden>
         <label for="new-name">Name</label>
@@ -47,13 +51,19 @@
           <button type="button" id="cancel" class="plain">Cancel</button>
         </div>
       </form>
-      <p id="status" role="status" hidden></p>
     </section>
+
+    <p id="status" role="status" hidden></p>
   </aside>
 
-  <main id="map" aria-label="Map"></main>
+  <main>
+    <div id="map" aria-label="Map"></div>
+    <div id="old-location" class="warning" hidden>
+      <p>This location was saved by an older version, so its buildings, rivers and railways are missing.</p>
+      <button type="button" id="update-location">Download it again</button>
+    </div>
+  </main>
 
-  <script src="/static/vendor/leaflet.js"></script>
   <script type="module" src="/static/js/main.js"></script>
 </body>
 </html>
