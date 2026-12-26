@@ -3,11 +3,25 @@
 Each function below answers one address. There should be no transit logic here:
 if a calculation is needed, it belongs in the transit package.
 """
-import json
+import math
+import mimetypes
+from functools import lru_cache
 
-from flask import Flask, jsonify, request
+from flask import Flask, jsonify, request, send_file
 
 from transit import area_size, openstreetmap, storage
+from transit.coming_and_going import MOST_PERCENT, Settings
+from transit.demand import count_people, work_out_demand
+from transit.demand_report import describe_zone, summarise
+from transit.location import FORMAT
+
+# Must match VERSION in static/js/api.js. If an old copy of this server is still running
+# after an update, the page notices the difference and says so.
+VERSION = 5
+
+# Some Windows computers have these set wrongly, and browsers then refuse to run them.
+mimetypes.add_type("text/javascript", ".js")
+mimetypes.add_type("text/javascript", ".mjs")
 
 
 class BadRequest(Exception):
@@ -23,7 +37,8 @@ def create_app(locations_folder=storage.LOCATIONS_FOLDER) -> Flask:
 
     @app.get("/api/settings")
     def settings():
-        return jsonify(min_radius_m=area_size.MIN_RADIUS_M,
+        return jsonify(version=VERSION, location_format=FORMAT,
+                       min_radius_m=area_size.MIN_RADIUS_M,
                        max_radius_m=area_size.MAX_RADIUS_M,
                        large_radius_m=area_size.LARGE_RADIUS_M)
 
@@ -31,20 +46,17 @@ def create_app(locations_folder=storage.LOCATIONS_FOLDER) -> Flask:
 
     @app.get("/api/locations")
     def list_locations():
-        summaries = []
-        for location_id in storage.list_ids(locations_folder):
-            path = locations_folder / f"{location_id}.json"
-            saved = json.loads(path.read_text(encoding="utf-8"))
-            summaries.append({"id": location_id, "name": saved["name"],
-                              "radius_m": saved["radius_m"]})
-        return jsonify(summaries)
+        return jsonify(storage.list_summaries(locations_folder))
 
     @app.get("/api/locations/<location_id>")
     def get_location(location_id):
-        try:
-            return jsonify(storage.load_location(location_id, locations_folder))
-        except KeyError:
-            return jsonify(error="That location is not saved on this computer."), 404
+        # The file is already in the form the page needs, so send it as it is.
+        return send_file(storage.location_file(location_id, locations_folder), max_age=0)
+
+    @app.delete("/api/locations/<location_id>")
+    def delete_location(location_id):
+        storage.delete_location(location_id, locations_folder)
+        return jsonify(id=location_id)
 
     # ------------------------------------------------ adding a location
 
@@ -70,7 +82,41 @@ def create_app(locations_folder=storage.LOCATIONS_FOLDER) -> Flask:
         location = openstreetmap.download_location(name, lat, lon, radius_m)
         return jsonify(id=storage.save_location(location, locations_folder)), 201
 
+    @app.post("/api/locations/<location_id>/download-again")
+    def download_again(location_id):
+        old = storage.load_location(location_id, locations_folder)
+        new = openstreetmap.download_location(old.name, old.lat, old.lon, old.radius_m)
+        storage.write_location(location_id, new, locations_folder)
+        return jsonify(id=location_id)
+
+    # ------------------------------------------------ travel demand
+
+    def current_demand(location_id):
+        path = storage.location_file(location_id, locations_folder)
+        people = _count_people(location_id, locations_folder, path.stat().st_mtime_ns)
+        return work_out_demand(people, storage.load_settings(location_id, locations_folder))
+
+    @app.get("/api/locations/<location_id>/demand")
+    def get_demand(location_id):
+        return jsonify(summarise(current_demand(location_id)))
+
+    @app.put("/api/locations/<location_id>/demand/settings")
+    def change_demand(location_id):
+        storage.save_settings(location_id, _read_travel_settings(), locations_folder)
+        return jsonify(summarise(current_demand(location_id)))
+
+    @app.get("/api/locations/<location_id>/demand/zones/<int:number>")
+    def get_zone(location_id, number):
+        demand = current_demand(location_id)
+        if number >= len(demand.people.zones):
+            raise BadRequest("That area is not on the map.")
+        return jsonify(describe_zone(demand, number))
+
     # ------------------------------------------------ errors
+
+    @app.errorhandler(KeyError)
+    def location_not_found(error):
+        return jsonify(error="That location is not saved on this computer."), 404
 
     @app.errorhandler(BadRequest)
     def bad_request(error):
@@ -81,6 +127,30 @@ def create_app(locations_folder=storage.LOCATIONS_FOLDER) -> Flask:
         return jsonify(error=str(error)), 502
 
     return app
+
+
+@lru_cache(maxsize=3)
+def _count_people(location_id: str, folder, last_changed: int):
+    """Remembered until the file changes, because reading a large location is slow."""
+    location = storage.load_location(location_id, folder)
+    if location.format != FORMAT:
+        raise BadRequest("Download this location again first. It was saved by an older version.")
+    return count_people(location)
+
+
+def _read_travel_settings() -> Settings:
+    """Read the three percentages. A missing one means "estimate for me"."""
+    body = request.get_json(silent=True)
+    if not isinstance(body, dict):
+        raise BadRequest("Send the settings as a set of percentages.")
+    values = {}
+    for name, most in MOST_PERCENT.items():
+        value = body.get(name)
+        if value is not None:
+            if isinstance(value, bool) or not isinstance(value, (int, float)) or not math.isfinite(value) or not 0 <= value <= most:
+                raise BadRequest(f"Choose a percentage from 0 to {most}.")
+        values[name] = value
+    return Settings(**values)
 
 
 def _read_circle() -> tuple[float, float, float]:
