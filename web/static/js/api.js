@@ -20,7 +20,7 @@ const send = (method, address, data) => request(address, {
 const post = (address, data) => send("POST", address, data);
 
 // Must match VERSION in web/server.py. See start() in main.js.
-export const VERSION = 11;
+export const VERSION = 13;
 
 export const getSettings = () => request("/api/settings");
 export const getSavedLocations = () => request("/api/locations");
@@ -34,6 +34,8 @@ export const downloadLocation = (circle, name) => post("/api/locations", { ...ci
 export const getDemand = (id) => request(`/api/locations/${encodeURIComponent(id)}/demand`);
 export const getPlaceSettings = (id) => request(`/api/locations/${encodeURIComponent(id)}/settings`);
 export const changePlaceSettings = (id, settings) => send("PUT", `/api/locations/${encodeURIComponent(id)}/settings`, settings);
+export const getCalendar = (id) => request(`/api/locations/${encodeURIComponent(id)}/calendar`);
+export const saveCalendar = (id, calendar) => send("PUT", `/api/locations/${encodeURIComponent(id)}/calendar`, calendar);
 export const getZone = (id, number) => request(`/api/locations/${encodeURIComponent(id)}/demand/zones/${number}`);
 
 const networks = (id) => `/api/locations/${encodeURIComponent(id)}/networks`;

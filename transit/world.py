@@ -27,6 +27,7 @@ SHORTEST_TURN = 60              # how quickly a late vehicle can set off again
 QUICK_BOARDERS = 5              # the usual stopping time is long enough for this many people
 LONGEST_REST = HOUR             # vehicles with nothing to do for longer than this go home
 DAYS_REMEMBERED = 60
+EVENTS_REMEMBERED = 20
 
 
 @dataclass(eq=False)
@@ -41,6 +42,8 @@ class Passenger:
     turned_away: int = 0        # vehicles that were too full
     has_paid: bool = False
     legs_left: int = 0          # until they get off
+    event: "EventReport | None" = None      # if they are travelling because of one
+    going_home: bool = False
 
 
 @dataclass(eq=False)
@@ -70,10 +73,36 @@ class Totals:
     turned_away: int = 0        # times somebody couldn't fit on
     gave_up: int = 0
     cancelled: int = 0
+    kind: str = ""              # such as Saturday, or Bank holiday
     waited: float = 0           # seconds, over everyone who got on
     boardings: int = 0
     by_route: dict[str, int] = field(default_factory=dict)          # boardings
     turned_away_at: dict[str, int] = field(default_factory=dict)    # for each stop
+
+
+@dataclass
+class EventReport:
+    """How well the network coped with one event."""
+    id: str
+    name: str
+    day: int
+    starts_at: float                # seconds since the start of day 1
+    ends_at: float
+    all_left_at: float              # when the last people leave the event
+    people: int
+    came: int = 0                   # by public transport
+    went_home: int = 0
+    turned_away: int = 0            # times somebody couldn't fit on
+    turned_away_at: dict[str, int] = field(default_factory=dict)
+    missed_it: int = 0              # gave up on the way there
+    gave_up_home: int = 0           # and on the way back
+    stranded: int = 0               # wanted a ride home when nothing was running
+    longest_queue: int = 0
+    longest_queue_at: str | None = None
+    still_waiting: int = 0          # to go home
+    last_home_at: float = 0
+    cleared_min: float | None = None    # minutes from the end until the last person got on
+    is_over: bool = False
 
 
 @dataclass
@@ -105,8 +134,9 @@ class World:
         # vehicles and passengers back in place.
         opens = saved["clock"] if saved else OPENS_AT
         self.clock = float(max(0, opens - 2 * HOUR if saved else 0))
-        self.today = Totals(self.day)
+        self.today = self._new_day()
         self.days: list[Totals] = []
+        self.reports: list[EventReport] = []
         self._pay_fixed_cost()
         self._start_plan()
         self._add(self.clock, self._people_set_off)
@@ -115,6 +145,10 @@ class World:
         if saved:
             self.today = Totals(**saved["today"])
             self.days = [Totals(**totals) for totals in saved["days"]]
+            # An event that is still going has just been run again, so keep the new report.
+            running = [report for report in self.reports if not report.is_over]
+            self.reports = [report for report in (EventReport(**old) for old in saved.get("reports", []))
+                            if (report.id, report.day) not in {(new.id, new.day) for new in running}] + running
         self.film = Film()
 
     @property
@@ -122,7 +156,8 @@ class World:
         return int(self.clock // DAY) + 1
 
     def to_save(self) -> dict:
-        return {"clock": self.clock, "today": asdict(self.today), "days": [asdict(totals) for totals in self.days]}
+        return {"clock": self.clock, "today": asdict(self.today), "days": [asdict(totals) for totals in self.days],
+                "reports": [asdict(report) for report in self.reports]}
 
     # ------------------------------------------------ the clock
 
@@ -138,10 +173,13 @@ class World:
 
     def _end_day(self) -> None:
         self.days = [*self.days, self.today][-DAYS_REMEMBERED:]
-        self.today = Totals(self.day)
+        self.today = self._new_day()
         self.most_out = {}
         self._pay_fixed_cost()
         self._add(self.day * DAY, self._end_day)
+
+    def _new_day(self) -> Totals:
+        return Totals(self.day, kind=self.plan.calendar.kind_of(self.day).name)
 
     def _pay_fixed_cost(self) -> None:
         self.today.cost += fixed_cost(self.plan.network, self.plan.rules)
@@ -150,6 +188,7 @@ class World:
 
     def change_plan(self, plan: LivePlan) -> None:
         self.plan = plan
+        self.today.kind = plan.calendar.kind_of(self.day).name
         self.overdue = {}
         for vehicle in [v for resting in self.resting.values() for v in resting]:
             if not self._fits(vehicle):
@@ -327,7 +366,8 @@ class World:
         self._add(self.clock + MINUTE, self._people_set_off)
         if int(self.clock) % (10 * MINUTE) < MINUTE:
             self._lose_patience()
-        crowd = self.plan.crowd(int(self.clock // HOUR) % 24)
+        self._people_set_off_for_events()
+        crowd = self.plan.crowd(self.clock)
         if not crowd or crowd.per_hour <= 0:
             return
         vehicles = int(self.plan.rules.most_vehicles)
@@ -336,6 +376,64 @@ class World:
             arrives = crowd.time_to_leave(start, end, vehicles, ready, self.rng)
             if arrives is not None:
                 self._add(arrives, self._reach_stop, Passenger(end, fare, vehicles, crowd), start)
+
+    def _people_set_off_for_events(self) -> None:
+        for day in (self.day - 1, self.day, self.day + 1):
+            for event in self.plan.calendar.events_on(day):
+                starts_at = (day - 1) * DAY + event.start * MINUTE
+                ends_at = (day - 1) * DAY + event.end * MINUTE
+                all_left_at = ends_at + event.leave_over * MINUTE
+                if starts_at - (event.arrive_over + 120) * MINUTE <= self.clock < starts_at:
+                    self._send(event, self._report_on(event, day, starts_at, ends_at, all_left_at), going_home=False)
+                elif ends_at - MINUTE < self.clock < all_left_at:
+                    self._send(event, self._report_on(event, day, starts_at, ends_at, all_left_at), going_home=True)
+        for report in self.reports:
+            if not report.is_over and self.clock > report.all_left_at + 20 * MINUTE and report.still_waiting <= 0:
+                report.is_over = True
+                if report.went_home or report.gave_up_home:
+                    report.cleared_min = round((report.last_home_at - report.ends_at) / 60, 1)
+
+    def _report_on(self, event, day: int, starts_at: float, ends_at: float, all_left_at: float) -> EventReport:
+        report = next((r for r in self.reports if (r.id, r.day) == (event.id, day)), None)
+        if not report:
+            report = EventReport(event.id, event.name, day, starts_at, ends_at, all_left_at, round(event.people))
+            self.reports = [*self.reports, report][-EVENTS_REMEMBERED:]
+        # The event may have been edited since.
+        report.name, report.starts_at, report.ends_at, report.all_left_at = event.name, starts_at, ends_at, all_left_at
+        report.people = round(event.people)
+        return report
+
+    def _send(self, event, report: EventReport, going_home: bool) -> None:
+        """People travelling to or from an event who set off in the next minute."""
+        travel = self.plan.event_travel(event).setting_off(self.clock, report.starts_at, going_home)
+        if travel is None:
+            if going_home and report.came:      # nothing is running, so nobody can go back the way they came
+                still_there = report.came - report.went_home - report.gave_up_home - report.stranded
+                report.stranded += min(max(0, still_there), int(self.rng.poisson(report.came / event.leave_over)))
+            return
+        expected, first, last, walk, fare = travel
+        crowd, vehicles = self.plan.crowd(self.clock), int(self.plan.rules.most_vehicles)
+        names = self.plan.stop_ids
+        for group in np.flatnonzero(counts := self.rng.poisson(expected)):
+            for _ in range(counts[group]):
+                person = Passenger(names[last[group]], fare, vehicles, crowd, event=report, going_home=going_home)
+                report.still_waiting += going_home
+                self._add(self.clock + self.rng.random() * MINUTE + walk[group], self._reach_stop, person, names[first[group]])
+
+    def _give_up(self, person: Passenger) -> None:
+        self.today.gave_up += 1
+        if person.event:
+            if person.going_home:
+                person.event.gave_up_home += 1
+            else:
+                person.event.missed_it += 1
+            self._no_longer_waiting(person)
+
+    def _no_longer_waiting(self, person: Passenger) -> None:
+        """Somebody leaving an event has got on something, or given up on it."""
+        if person.going_home and not person.has_paid:
+            person.event.still_waiting -= 1
+            person.event.last_home_at = self.clock
 
     def _reach_stop(self, person: Passenger, stop: str) -> None:
         if person.crowd is None or person.crowd.plan is not self.plan:
@@ -346,9 +444,8 @@ class World:
 
     def _decide_again(self, person: Passenger, stop: str) -> None:
         """Find a way from here on the network as it is now."""
-        hour = int(self.clock // HOUR)
         # Late in an hour, the next bus may only be in the one after.
-        crowd = self.plan.crowd(hour % 24) or self.plan.crowd((hour + 1) % 24)
+        crowd = self.plan.crowd(self.clock) or self.plan.crowd(self.clock + HOUR)
         if crowd and stop in self.plan.number and person.destination in self.plan.number:
             person.crowd, person.vehicles_left = crowd, int(self.plan.rules.most_vehicles)
             person.suitable = crowd.suitable(stop, person.destination, person.vehicles_left)
@@ -358,13 +455,15 @@ class World:
 
     def _wait(self, person: Passenger, stop: str) -> None:
         if not person.suitable:
-            self.today.gave_up += 1
+            self._give_up(person)
             return
         person.waiting_since, person.wants = self.clock, person.crowd.wants(person.suitable)
         self.queues.setdefault(stop, []).append(person)
         wanted = self.wanted.setdefault(stop, Counter())
         wanted[person.wants] += 1
         self.film.queues.append((self.clock, stop, person.wants, wanted[person.wants]))
+        if person.event and len(self.queues[stop]) > person.event.longest_queue:
+            person.event.longest_queue, person.event.longest_queue_at = len(self.queues[stop]), stop
 
     def _set_queue(self, stop: str, people: list[Passenger]) -> None:
         """Replace a queue, and film whatever is different about it."""
@@ -388,16 +487,25 @@ class World:
                 boarded += 1
                 self.today.waited += self.clock - person.waiting_since
                 if not person.has_paid:
+                    if person.event:
+                        self._no_longer_waiting(person)
+                        if person.going_home:
+                            person.event.went_home += 1
+                        else:
+                            person.event.came += 1
                     person.has_paid = True
                     self.today.journeys += 1
                     self.today.income += person.fare
             else:
                 turned_away += 1
                 person.turned_away += 1
+                if person.event:
+                    person.event.turned_away += 1
+                    person.event.turned_away_at[stop] = person.event.turned_away_at.get(stop, 0) + 1
                 if person.turned_away < self.plan.rules.full_limit:
                     still_waiting.append(person)
                 else:
-                    self.today.gave_up += 1
+                    self._give_up(person)
         self.today.boardings += boarded
         self.today.by_route[vehicle.route] = self.today.by_route.get(vehicle.route, 0) + boarded
         if turned_away:
@@ -428,7 +536,7 @@ class World:
         if next_stop == person.destination:
             return                                  # they walk the rest of the way
         if person.vehicles_left == 0:
-            self.today.gave_up += 1
+            self._give_up(person)
         else:
             self._add(self.clock + walk, self._reach_stop, person, next_stop)
 
@@ -437,5 +545,7 @@ class World:
         for stop, queue in list(self.queues.items()):
             staying = [person for person in queue if self.clock - person.waiting_since < patience]
             if len(staying) != len(queue):
-                self.today.gave_up += len(queue) - len(staying)
+                for person in queue:
+                    if self.clock - person.waiting_since >= patience:
+                        self._give_up(person)
                 self._set_queue(stop, staying)

@@ -9,8 +9,9 @@ from functools import lru_cache
 
 from flask import Flask, jsonify, request, send_file
 
-from transit import area_size, openstreetmap, settings as rulebook, storage
+from transit import area_size, calendar as diary, openstreetmap, settings as rulebook, storage
 from transit.coming_and_going import MOST_PERCENT, Settings
+from transit.day_types import WEEKDAY
 from transit.demand import count_people, work_out_demand
 from transit.demand_report import describe_zone, summarise
 from transit.lines import Pathfinders, trace
@@ -21,11 +22,12 @@ from transit.network import Network, find_mistakes, move_stop, stop_at, tidy
 from transit.network_report import describe_network
 from transit.passengers import count_passengers
 from transit.passengers_report import describe_passengers
+from transit.vehicles import usual_garage
 from web.worlds import Worlds
 
 # Must match VERSION in static/js/api.js. If an old copy of this server is still running
 # after an update, the page notices the difference and says so.
-VERSION = 11
+VERSION = 13
 
 MOST_SECONDS = DAY       # the furthest the live world can move in one request
 
@@ -52,7 +54,11 @@ def create_app(locations_folder=storage.LOCATIONS_FOLDER) -> Flask:
                        min_radius_m=area_size.MIN_RADIUS_M,
                        max_radius_m=area_size.MAX_RADIUS_M,
                        large_radius_m=area_size.LARGE_RADIUS_M,
-                       adjustable=[asdict(setting) for setting in rulebook.SETTINGS])
+                       adjustable=[asdict(setting) for setting in rulebook.SETTINGS],
+                       usual_garage=[asdict(vehicle) for vehicle in usual_garage()],
+                       event_examples=diary.EVENT_EXAMPLES,
+                       day_examples=[asdict(kind) for kind in diary.SPECIAL_EXAMPLES],
+                       purposes=[{"id": purpose.id, "label": purpose.label} for purpose in WEEKDAY.purposes])
 
     # ------------------------------------------------ saved locations
 
@@ -104,6 +110,25 @@ def create_app(locations_folder=storage.LOCATIONS_FOLDER) -> Flask:
 
     def last_changed(location_id):
         return storage.location_file(location_id, locations_folder).stat().st_mtime_ns
+
+    # ------------------------------------------------ days and events
+
+    @app.get("/api/locations/<location_id>/calendar")
+    def get_calendar(location_id):
+        storage.location_file(location_id, locations_folder)    # 404 if there is no such location
+        return jsonify(storage.load_calendar(location_id, locations_folder))
+
+    @app.put("/api/locations/<location_id>/calendar")
+    def change_calendar(location_id):
+        try:
+            calendar = diary.read_calendar(_read_body())
+            mistake = diary.find_mistake(calendar)
+        except (KeyError, TypeError, ValueError, AttributeError):
+            raise BadRequest("Those events could not be read.")
+        if mistake:
+            raise BadRequest(mistake)
+        storage.save_calendar(location_id, calendar, locations_folder)
+        return jsonify(calendar)
 
     # ------------------------------------------------ travel demand
 
@@ -202,7 +227,8 @@ def create_app(locations_folder=storage.LOCATIONS_FOLDER) -> Flask:
         network = storage.load_network(location_id, network_id, locations_folder)
         finders, rules = pathfinders(location_id), current_rules(location_id, network)
         lines = [trace(route, network, finders, rules) for route in network.routes]
-        return LivePlan(network, lines, current_demand(location_id), finders, rules)
+        return LivePlan(network, lines, current_demand(location_id), finders, rules,
+                        storage.load_calendar(location_id, locations_folder))
 
     @app.get("/api/locations/<location_id>/networks/<network_id>/world")
     def get_world(location_id, network_id):

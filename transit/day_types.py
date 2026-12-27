@@ -3,8 +3,8 @@
 A day is a list of purposes. Each one says how likely each group is to make an outing
 for that reason, how far people tend to go, and when they leave and come back.
 
-To add a weekend, a holiday or a match day, write another DayType and add it to
-DAY_TYPES. Nothing else needs to change.
+This describes a typical weekday. Weekends, holidays and events are changes to it, see
+calendar.py.
 """
 from dataclasses import dataclass
 
@@ -74,3 +74,14 @@ WEEKDAY = DayType("weekday", "Typical weekday", [
 ])
 
 DAY_TYPES = {day.id: day for day in [WEEKDAY]}
+
+# At weekends people go out later, whatever the reason. Purposes that aren't here keep the
+# weekday hours. Each is (leaving, returning).
+WEEKEND_HOURS = {
+    SHOPPING: (by_hour({9: 4, 10: 10, 11: 16, 12: 17, 13: 16, 14: 14, 15: 11, 16: 7, 17: 4, 18: 1}),
+               by_hour({10: 3, 11: 7, 12: 11, 13: 14, 14: 16, 15: 16, 16: 14, 17: 10, 18: 6, 19: 3})),
+    LEISURE_TRIPS: (by_hour({9: 3, 10: 7, 11: 10, 12: 12, 13: 12, 14: 10, 15: 7, 16: 6, 17: 7, 18: 9, 19: 9, 20: 6, 21: 2}),
+                    by_hour({0: 5, 1: 2, 11: 3, 12: 6, 13: 8, 14: 9, 15: 10, 16: 11, 17: 10, 18: 7, 19: 5, 20: 5, 21: 6, 22: 7, 23: 6})),
+    VISITING: (by_hour({9: 5, 10: 14, 11: 20, 12: 20, 13: 15, 14: 10, 15: 6, 16: 3, 17: 3, 18: 3, 19: 1}),
+               by_hour({12: 2, 13: 5, 14: 9, 15: 14, 16: 19, 17: 19, 18: 12, 19: 6, 20: 5, 21: 4, 22: 3, 23: 2})),
+}

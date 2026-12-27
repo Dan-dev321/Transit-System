@@ -3,6 +3,7 @@
 import * as api from "./api.js";
 import { listLayers } from "./buildings.js";
 import * as demand from "./demand.js";
+import * as events from "./events.js";
 import * as map from "./map.js";
 import * as plan from "./plan.js";
 import * as results from "./results.js";
@@ -73,6 +74,7 @@ async function openAnother() {
   map.closeLocation();
   update({ hasLocation: false, isOutdated: false });
   plan.setLocation(null);
+  events.setLocation(null);
   const saved = await showSavedList();
   if (saved.length) {
     await openLocation(saved[0].id);
@@ -104,6 +106,8 @@ async function openLocation(id) {
     update({ hasLocation: true, isOutdated, choosing: false, mode: "watch", drawer: null });
     showStatus("");
     await showSavedList();
+    events.listPlaces(location);
+    events.setLocation(isOutdated ? null : id, location);
     await plan.setLocation(isOutdated ? null : id);
   } catch (error) {
     showStatus(error.message, "warning");

@@ -6,6 +6,7 @@ from dataclasses import asdict
 from functools import lru_cache
 from pathlib import Path
 
+from transit.calendar import Calendar, read_calendar
 from transit.coming_and_going import MOST_PERCENT, Settings
 from transit.location import Location, Neighbourhood, Place, Road, Scenery, Stop
 from transit.network import Detour, Network, NetworkStop, Period, Route
@@ -45,6 +46,7 @@ def delete_location(location_id: str, folder: Path = LOCATIONS_FOLDER) -> None:
     """Delete a saved location. Raises KeyError if there isn't one with this id."""
     location_file(location_id, folder).unlink()
     _settings_file(location_id, folder).unlink(missing_ok=True)
+    _calendar_file(location_id, folder).unlink(missing_ok=True)
     shutil.rmtree(_networks_folder(location_id, folder), ignore_errors=True)
     shutil.rmtree(folder / "worlds" / location_id, ignore_errors=True)
 
@@ -99,6 +101,22 @@ def _settings_file(location_id: str, folder: Path) -> Path:
     return folder / "settings" / f"{location_id}.json"
 
 
+def save_calendar(location_id: str, calendar: Calendar, folder: Path = LOCATIONS_FOLDER) -> None:
+    location_file(location_id, folder)      # checks that the location exists
+    path = _calendar_file(location_id, folder)
+    path.parent.mkdir(exist_ok=True)
+    path.write_text(json.dumps(asdict(calendar), ensure_ascii=False, indent=1), encoding="utf-8")
+
+
+def load_calendar(location_id: str, folder: Path = LOCATIONS_FOLDER) -> Calendar:
+    path = _calendar_file(location_id, folder)
+    return read_calendar(json.loads(path.read_text(encoding="utf-8"))) if path.exists() else Calendar()
+
+
+def _calendar_file(location_id: str, folder: Path) -> Path:
+    return folder / "calendars" / f"{location_id}.json"
+
+
 # ---------------------------------------------------------------- networks
 
 def list_networks(location_id: str, folder: Path = LOCATIONS_FOLDER) -> list[dict]:
@@ -136,7 +154,8 @@ def delete_network(location_id: str, network_id: str, folder: Path = LOCATIONS_F
 
 def last_changed(location_id: str, network_id: str, folder: Path = LOCATIONS_FOLDER) -> tuple:
     """This is different whenever something that affects the live world has been saved."""
-    files = [location_file(location_id, folder), _network_file(location_id, network_id, folder), _settings_file(location_id, folder)]
+    files = [location_file(location_id, folder), _network_file(location_id, network_id, folder), _settings_file(location_id, folder),
+             _calendar_file(location_id, folder)]
     return tuple(path.stat().st_mtime_ns if path.exists() else 0 for path in files)
 
 

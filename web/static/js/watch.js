@@ -62,7 +62,7 @@ let looked = 0;
 let lastAnswer = null;
 async function lookCloser() {
   const list = document.querySelector("#card [data-look]");
-  if (!list || Date.now() - looked < 1000) return;
+  if (!list || !selected || Date.now() - looked < 1000) return;
   looked = Date.now();
   const { kind, id } = selected;
   try {

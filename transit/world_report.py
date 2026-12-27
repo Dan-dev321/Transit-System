@@ -2,6 +2,7 @@
 from collections import Counter
 from dataclasses import asdict
 
+from transit.calendar import DAY_NAMES
 from transit.world import Totals, World
 
 DAYS_TO_SHOW = 7
@@ -33,7 +34,18 @@ def _describe(world: World, shapes_known: int) -> dict:
         "first_shape": shapes_known, "shapes": world.shapes[shapes_known:],
         "today": _describe_day(world.today),
         "days": [_describe_day(totals) for totals in world.days[-DAYS_TO_SHOW:]],
+        "reports": [asdict(report) for report in world.reports],
+        "week": _describe_week(world),
     }
+
+
+def _describe_week(world: World) -> list[dict]:
+    """Today and the six days after it: what kind of day each is, and what is on."""
+    calendar = world.plan.calendar
+    return [{
+        "day": day, "weekday": DAY_NAMES[(day - 1) % 7], "kind": calendar.kind_of(day).name,
+        "events": [{"id": event.id, "name": event.name, "start": event.start, "end": event.end} for event in calendar.events_on(day)],
+    } for day in range(world.day, world.day + 7)]
 
 
 def _describe_day(totals: Totals) -> dict:

@@ -3,16 +3,20 @@
 import * as api from "./api.js";
 import { addDemandLayers } from "./demand-map.js";
 import * as editor from "./editor.js";
+import * as events from "./events.js";
+import { addEventLayers } from "./events-map.js";
 import { addLiveLayer, vehicleAt } from "./live-map.js";
+import { setUsualGarage } from "./garage.js";
 import * as locations from "./locations.js";
 import * as map from "./map.js";
 import { addNetworkLayers, clearNetwork, drawNetwork, onNetworkPointer } from "./network-map.js";
 import { onPlanChange, plan } from "./plan.js";
 import "./plan-list.js";
 import { addResultLayers } from "./results-map.js";
-import { isEditing, onScreenChange } from "./screen.js";
+import { isEditing, isPlanningEvents, onScreenChange } from "./screen.js";
 import { setAdjustable } from "./settings.js";
 import { byId, showStatus } from "./ui.js";
+import { set3D } from "./view-3d.js";
 import { apply as applyVisuals } from "./visuals.js";
 import * as watch from "./watch.js";
 
@@ -28,7 +32,10 @@ onPlanChange(() => {
   if (plan.answer) byId("sign-detail").textContent = plan.answer.network.name;
   drawMap();
 });
-onScreenChange((now, before) => { if (now.mode !== before.mode) drawMap(); });
+onScreenChange((now, before) => {
+  if (now.mode !== before.mode) drawMap();
+  if (now.choosing) set3D(false);           // the world map is flat
+});
 editor.onSelect(drawMap);
 watch.onSelect(drawMap);
 watch.onEditRoute(editor.edit);
@@ -39,6 +46,7 @@ onNetworkPointer({
   click(what, point, pixel) {
     if (!plan.answer) return;
     if (isEditing()) editor.click(what, point);
+    else if (isPlanningEvents()) events.click(point);
     else watch.click(what, vehicleAt(pixel));
   },
   drop(what, point) {
@@ -53,6 +61,7 @@ async function start() {
   addDemandLayers();
   addNetworkLayers();
   addResultLayers();
+  addEventLayers();
   addLiveLayer();
   applyVisuals();
   const fromServer = await api.getSettings();
@@ -62,6 +71,8 @@ async function start() {
     throw new Error("An older copy of the app is still running. Press Ctrl+C in every terminal, run python run.py again, then reload this page.");
   }
   setAdjustable(fromServer.adjustable);
+  setUsualGarage(fromServer.usual_garage);
+  events.setExamples(fromServer.event_examples, fromServer.day_examples, fromServer.purposes);
   await locations.start(fromServer);
 }
 

@@ -33,17 +33,22 @@ export function neighbourhoodFeatures(location) {
     shapes.map((shape) => feature("Polygon", [shape.map(flip)], { category: "home", name, homes }))));
 }
 
+// How tall each kind of building usually is, in storeys, for those that don't say.
+const USUAL_LEVELS = { shop: 2, office: 3, industry: 2, leisure: 2, health: 3, education: 2, transport: 1, unknown: 1.5 };
+const STOREY_M = 3.2, HOME_M = 6.5;
+
 // Every home, for when it is zoomed in. They carry no information of their own.
 export function homeFeatures(location) {
   return collection(location.neighbourhoods.flatMap(({ home_outlines }) =>
-    home_outlines.map((outline) => feature("Polygon", [outline.map(flip)]))));
+    home_outlines.map((outline) => feature("Polygon", [outline.map(flip)], { height: HOME_M }))));
 }
 
 // Buildings, and the grounds of places such as parks and schools.
 export function shapeFeatures(location) {
   return collection(location.places.filter((place) => place.outline)
     .map((place) => feature("Polygon", [place.outline.map(flip)],
-      { category: place.category, grounds: !place.is_building, park: place.tag === "leisure=park" })));
+      { category: place.category, grounds: !place.is_building, park: place.tag === "leisure=park",
+        height: STOREY_M * (place.levels ?? USUAL_LEVELS[place.category] ?? 2) })));
 }
 
 // Named places.

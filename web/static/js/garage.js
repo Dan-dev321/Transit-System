@@ -14,6 +14,9 @@ const NUMBERS = [
   { id: "seconds_at_stop", label: "Time at each stop", unit: "seconds", least: 0, most: 600, step: 5 },
 ];
 
+let usual = [];                 // what every new plan starts with, from the server
+export const setUsualGarage = (vehicles) => { usual = vehicles; };
+
 const opened = new Set();       // ids of the vehicles whose numbers are showing
 
 export function drawGarage() {
@@ -21,7 +24,10 @@ export function drawGarage() {
   redraw(garage, () => garage.replaceChildren(
     Object.assign(document.createElement("p"), { className: "hint", textContent: `The vehicles that routes in ${network().name} can use.` }),
     ...network().garage.map(drawVehicle),
-    smallButton("Add a vehicle", addVehicle),
+    // Older plans were made before some of these existed, and others may have been removed.
+    ...usual.filter(({ id }) => !vehicleCalled(id)).map((vehicle) => smallButton(`Add a ${vehicle.name.toLowerCase()}`,
+      () => run(() => change((copy) => copy.garage.push(structuredClone(vehicle)))))),
+    smallButton("Add your own", addVehicle),
   ));
 }
 

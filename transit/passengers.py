@@ -5,7 +5,9 @@ from dataclasses import dataclass, field
 import numpy as np
 
 from transit import assumptions as guess
+from transit.calendar import DayKind
 from transit.choices import share_using_transit
+from transit.day_types import LEISURE_TRIPS, SHOPPING
 from transit.demand import Demand
 from transit.geometry import to_metres
 from transit.journeys import DoorToDoor, Journeys, door_to_door, make_services, walk_to_stops
@@ -87,13 +89,21 @@ class Forecast:
                     for fare in {fare for payers in self.fares[hour in guess.PEAK_HOURS].values() for fare in payers}}
         return Choices(departures, journeys, best, share_at)
 
-    def travellers(self, hour: int, choices: "Choices"):
-        """Yield (purpose, fare, people), where people[i, j] travel from zone i to zone j."""
+    def travellers(self, hour: int, choices: "Choices", kind: DayKind | None = None, kept: float = 1):
+        """Yield (purpose, fare, people), where people[i, j] travel from zone i to zone j.
+
+        `kind` changes a typical weekday into another kind of day. `kept` is the share of
+        shopping and leisure trips that still happen when an event draws people away.
+        """
         for purpose in self.demand.day.purposes:
-            if not purpose.leaving[hour] and not purpose.returning[hour]:
+            leaving, returning = kind.hours(purpose) if kind else (purpose.leaving, purpose.returning)
+            amount = kind.factors[purpose.id] / 100 if kind else 1
+            if purpose.id in (SHOPPING, LEISURE_TRIPS):
+                amount *= kept
+            if not amount or not (leaving[hour] or returning[hour]):
                 continue                        # nobody travels for this now
             trips = self.demand.outings[purpose.id]
-            travelling = trips * purpose.leaving[hour] + trips.T * purpose.returning[hour]
+            travelling = amount * (trips * leaving[hour] + trips.T * returning[hour])
             for fare, part in self.fares[hour in guess.PEAK_HOURS][purpose.id].items():
                 yield purpose, fare, travelling * part * choices.share_at[fare]
 

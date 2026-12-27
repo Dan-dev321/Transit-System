@@ -39,6 +39,7 @@ def usual_garage() -> list[VehicleType]:
     return [
         VehicleType("large", "55-seat bus", 55, 20, 35, 0.60, 120),
         VehicleType("small", "20-seat bus", 20, 5, 15, 0.30, 60),
+        VehicleType("double", "Double-decker", 75, 15, 42, 0.75, 170),
     ]
 
 
