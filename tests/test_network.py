@@ -7,11 +7,11 @@ import pytest
 from tests.test_demand import make_town
 from transit import lines, modes, storage
 from transit.geometry import distance_m
-from transit.lines import Pathfinders, make_timetable, trace
+from transit.lines import Pathfinders, trace
 from transit.location import Place, Road, Stop
 from transit.modes import BUS, Mode
 from transit.network import (
-    COLORS, LOOP, Detour, Network, NetworkStop, Period, Route, find_mistakes, move_stop, real_stops, stop_at, tidy,
+    COLORS, LOOP, Detour, Network, NetworkStop, Route, Shift, find_mistakes, match_partners, move_stop, other_way_round, real_stops, stop_at, tidy,
 )
 from transit.network_report import describe_network
 from transit.road_paths import Pace, Path, Piece, Position, RoadPaths
@@ -55,8 +55,9 @@ def network_of(*stops, routes):
     return Network("Test", list(stops), routes)
 
 
-def route(route_id, stops, **options):
-    return Route(route_id, route_id, COLORS[0], stops=stops, **options)
+def route(route_id, stops, shifts=None, vehicle="large", first=360, last=1380, every=15, **options):
+    """A route with one shift, unless there is a list of them."""
+    return Route(route_id, route_id, COLORS[0], stops=stops, shifts=shifts or [Shift(vehicle, first, last, every=every)], **options)
 
 
 def count_shared(network):
@@ -97,7 +98,7 @@ def test_the_quickest_way_is_found():
 def test_one_way_streets_send_the_way_back_another_way():
     network = network_of(stop("a", 50, 0), stop("b", 350, 0), routes=[route("1", ["a", "b"])])
     finders = Pathfinders(grid(one_way=[(0, 1), (1, 2)]))
-    line = trace(network.routes[0], network, finders)
+    line = trace(network.routes[0], network, finders)[0]
     assert metres(line.out) == pytest.approx(300, abs=1)
     # Onwards to the corner, up and along the next street, and round again: 50 + 200 + 400 + 200 + 50.
     assert metres(line.back) == pytest.approx(900, abs=1)
@@ -107,7 +108,7 @@ def test_a_stop_can_be_served_from_both_sides_of_a_dual_carriageway():
     places = {1: at(0, 0), 2: at(400, 0), 3: at(400, 15), 4: at(0, 15)}
     roads = [road(1, 2, places, True), road(2, 3, places), road(3, 4, places, True), road(4, 1, places)]
     network = network_of(stop("a", 100, 0), stop("b", 300, 0), routes=[route("1", ["a", "b"])])
-    line = trace(network.routes[0], network, Pathfinders(make_town(roads=roads)))
+    line = trace(network.routes[0], network, Pathfinders(make_town(roads=roads)))[0]
     assert metres(line.out) == pytest.approx(200, abs=1) and metres(line.back) == pytest.approx(200, abs=1)
 
 
@@ -135,7 +136,7 @@ def test_roads_that_lead_nowhere_are_left_out():
 def test_a_detour_is_followed_both_ways():
     stops = [stop("a", 50, 0), stop("b", 350, 0)]
     dragged = route("1", ["a", "b"], detours=[Detour("a", "b", [at(200, 200)])])
-    line = trace(dragged, network_of(*stops, routes=[dragged]), Pathfinders(grid()))
+    line = trace(dragged, network_of(*stops, routes=[dragged]), Pathfinders(grid()))[0]
     # Up one street and down the next, because it can't turn round at the top.
     assert metres(line.out) == pytest.approx(800, abs=5) and metres(line.back) == pytest.approx(800, abs=5)
 
@@ -143,14 +144,14 @@ def test_a_detour_is_followed_both_ways():
 def test_a_loop_returns_to_its_first_stop():
     stops = [stop("a", 100, 0), stop("b", 200, 100), stop("c", 0, 100)]
     loop = route("1", ["a", "b", "c"], shape=LOOP)
-    line = trace(loop, network_of(*stops, routes=[loop]), Pathfinders(grid()))
+    line = trace(loop, network_of(*stops, routes=[loop]), Pathfinders(grid()))[0]
     assert [(leg.start, leg.end) for leg in line.out] == [("a", "b"), ("b", "c"), ("c", "a")]
-    assert line.back == [] and make_timetable(line).minutes_back == 0
+    assert line.back == [] and line.timetable.minutes_back == 0
 
 
 def test_timetable():
     network = network_of(stop("a", 0, 0), stop("b", 400, 0), routes=[route("1", ["a", "b"], first=360, last=420, every=5)])
-    timetable = make_timetable(trace(network.routes[0], network, Pathfinders(grid())))
+    timetable = trace(network.routes[0], network, Pathfinders(grid()))[0].timetable
     one_way = (400 * 3.6 / (50 * 0.7) + 30) / 60
     assert timetable.minutes_out == pytest.approx(one_way, rel=0.01)
     assert timetable.round_trip_min == pytest.approx(2 * one_way + 10, rel=0.01)       # two 5-minute breaks
@@ -160,9 +161,9 @@ def test_timetable():
 
 
 def test_a_different_number_of_buses_through_the_day():
-    periods = [Period(360, 600, buses=3), Period(600, 960, buses=2), Period(1000, 1100, every=30)]
-    network = network_of(stop("a", 0, 0), stop("b", 400, 0), routes=[route("1", ["a", "b"], periods=periods)])
-    timetable = trace(network.routes[0], network, Pathfinders(grid())).timetable
+    shifts = [Shift("large", 360, 600, count=3), Shift("large", 600, 960, count=2), Shift("large", 1000, 1100, every=30)]
+    network = network_of(stop("a", 0, 0), stop("b", 400, 0), routes=[route("1", ["a", "b"], shifts=shifts)])
+    timetable = trace(network.routes[0], network, Pathfinders(grid()))[0].timetable
     morning, middle, evening = timetable.spells         # the round trip is 12.4 minutes
     assert (morning.every, morning.vehicles, middle.every, middle.vehicles) == (5, 3, 7, 2)
     assert (evening.every, evening.vehicles, evening.times) == (30, 1, [1000, 1030, 1060, 1090])
@@ -174,8 +175,64 @@ def test_a_different_number_of_buses_through_the_day():
 def test_a_route_with_fewer_than_two_stops_is_allowed():
     for stops in ([], ["a"]):
         network = network_of(stop("a", 0, 0), routes=[route("1", stops)])
-        timetable = make_timetable(trace(network.routes[0], network, Pathfinders(grid())))
+        timetable = trace(network.routes[0], network, Pathfinders(grid()))[0].timetable
         assert (timetable.vehicles, timetable.km_per_day) == (0, 0)
+
+
+def test_two_types_of_bus_on_one_route():
+    shifts = [Shift("large", 360, 1380, every=30), Shift("small", 420, 570, every=30)]
+    network = network_of(stop("a", 0, 0), stop("b", 400, 0), routes=[route("1", ["a", "b"], shifts=shifts)])
+    large, small = trace(network.routes[0], network, Pathfinders(grid()))
+    assert (large.vehicle.id, small.vehicle.id) == ("large", "small")
+    # The extra ones leave halfway between the others, not beside them.
+    assert small.timetable.times == [435, 465, 495, 525, 555]
+    drawn = describe_network(network, Pathfinders(grid()))["lines"]
+    assert len(drawn) == 1 and drawn[0]["vehicles"] == 2 and [shift["first"] for shift in drawn[0]["shifts"]] == [360, 435]
+
+
+def test_extra_buses_of_the_same_type_are_added_up():
+    shifts = [Shift("large", 360, 1380, every=10), Shift("large", 480, 540, every=10)]
+    network = network_of(stop("a", 0, 0), stop("b", 400, 0), routes=[route("1", ["a", "b"], shifts=shifts)])
+    (line,) = trace(network.routes[0], network, Pathfinders(grid()))
+    needed = dict(line.timetable.departing)
+    assert needed[360] == 2 and needed[500] == needed[505] == line.timetable.vehicles == 4      # a round trip is 12.4 minutes
+
+
+# ---------------------------------------------------------------- the same loop the other way round
+
+def pair_of_loops():
+    stops = [stop(name, 100 * i, 0) for i, name in enumerate("abcd")]
+    one = route("1", list("abcd"), shape=LOOP, detours=[Detour("a", "b", [at(50, 100), at(60, 100)])], partner="2")
+    back, detours = other_way_round(one)
+    two = route("2", back, shape=LOOP, detours=detours, partner="1", every=40)
+    return network_of(*stops, routes=[one, two])
+
+
+def test_partner_loops_mirror_each_other():
+    before = pair_of_loops()
+    one, two = before.routes
+    assert two.stops == list("adcb") and two.detours == [Detour("b", "a", [at(60, 100), at(50, 100)])]
+    assert other_way_round(two) == (one.stops, one.detours)
+    assert match_partners(before, before) == before
+
+    # Whichever is changed, the other follows. Its buses don't.
+    changed = pair_of_loops()
+    changed.routes[1].stops = list("adb")
+    one, two = match_partners(changed, before).routes
+    assert one.stops == list("abd") and two.stops == list("adb") and (one.shifts[0].every, two.shifts[0].every) == (15, 40)
+    changed = pair_of_loops()
+    changed.routes[0].stops, changed.routes[0].detours = list("abc"), []
+    one, two = match_partners(changed, before).routes
+    assert two.stops == list("acb") and two.detours == []
+
+
+def test_partners_part_when_one_is_deleted_or_stops_being_a_loop():
+    before, alone, straight = pair_of_loops(), pair_of_loops(), pair_of_loops()
+    del alone.routes[1]
+    assert match_partners(alone, before).routes[0].partner is None
+    straight.routes[0].shape = "there_and_back"
+    one, two = match_partners(straight, before).routes
+    assert one.partner is two.partner is None and two.shape == LOOP and two.stops == list("adcb")
 
 
 # ---------------------------------------------------------------- sharing stops
@@ -296,7 +353,7 @@ def test_making_changing_copying_and_deleting_networks(page, tmp_path):
     b["id"] = "s2"
     body = {"name": "Plan A", "stops": [a, b], "routes": [{"id": "r1", "name": "1", "color": COLORS[0], "stops": ["s1", "s2"]}]}
     saved = page.put(f"{URL}/{first}", json=body).json
-    assert saved["lines"][0]["metres_out"] == pytest.approx(300, abs=2) and saved["network"]["routes"][0]["every"] == 15
+    assert saved["lines"][0]["metres_out"] == pytest.approx(300, abs=2) and saved["network"]["routes"][0]["shifts"][0]["every"] == 15
 
     second = page.post(URL, json={"name": "Plan B", "copy_of": first}).json["id"]
     page.put(f"{URL}/{second}", json={"name": "Plan B", "stops": [], "routes": []})
@@ -310,11 +367,9 @@ def test_making_changing_copying_and_deleting_networks(page, tmp_path):
 
 
 @pytest.mark.parametrize("change", [
-    {"stops": ["s1", "s9"]}, {"stops": ["s1", "s1"]}, {"vehicle": "rocket"}, {"shape": "square"}, {"every": 0},
-    {"every": "often"}, {"first": 600, "last": 500}, {"color": "red"}, {"surprise": 1},
-    {"periods": [{"start": 600, "end": 500, "buses": 2}]}, {"periods": [{"start": 360, "end": 600}]},
-    {"periods": [{"start": 360, "end": 600, "buses": 2, "every": 10}]}, {"periods": [{"start": 360, "end": 600, "buses": 0}]},
-    {"periods": [{"start": 360, "end": 600, "buses": 2}, {"start": 500, "end": 900, "buses": 1}]},
+    {"stops": ["s1", "s9"]}, {"stops": ["s1", "s1"]}, {"shape": "square"}, {"color": "red"}, {"surprise": 1}, {"shifts": []},
+    *({"shifts": [{"vehicle": "large", "start": 360, "end": 600, "every": 10, **wrong}]} for wrong in (
+        {"vehicle": "rocket"}, {"every": 0}, {"every": "often"}, {"start": 700}, {"end": 1900}, {"every": None}, {"count": 2}, {"count": 0, "every": None})),
 ])
 def test_impossible_routes_are_refused(page, change):
     page.post(URL, json={"name": "Plan"})

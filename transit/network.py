@@ -40,11 +40,15 @@ class Detour:
 
 
 @dataclass
-class Period:
-    """Part of the day with its own service. Set either `buses` or `every`, not both."""
-    start: int                  # minutes after midnight
-    end: int
-    buses: int | None = None    # how many vehicles to use, sharing them out evenly
+class Shift:
+    """Some of a route's vehicles: which type, and when they run. Shifts can overlap.
+
+    Set either `count` or `every`, not both.
+    """
+    vehicle: str = "large"      # id of a type in the network's garage
+    start: int = 6 * 60         # first departure, in minutes after midnight
+    end: int = 23 * 60          # last departure; after 24 * 60 is the next morning
+    count: int | None = None    # how many vehicles to use, sharing them out evenly
     every: int | None = None    # minutes between departures
 
 
@@ -53,14 +57,11 @@ class Route:
     id: str
     name: str
     color: str
-    vehicle: str = "large"      # id of a type in the network's garage
     shape: str = THERE_AND_BACK
     stops: list[str] = field(default_factory=list)
     detours: list[Detour] = field(default_factory=list)
-    first: int = 6 * 60         # first departure, in minutes after midnight
-    last: int = 23 * 60         # last departure; after 24 * 60 is the next morning
-    every: int = 15             # minutes between departures
-    periods: list[Period] = field(default_factory=list)     # if there are any, they replace the three above
+    shifts: list[Shift] = field(default_factory=lambda: [Shift(every=15)])
+    partner: str | None = None  # id of the loop with the same stops the other way round
 
     def pairs(self) -> list[tuple[str, str]]:
         """Each pair of neighbouring stops, including the last leg of a loop."""
@@ -76,8 +77,8 @@ class Network:
     garage: list[VehicleType] = field(default_factory=usual_garage)
     settings: dict[str, float] = field(default_factory=dict)    # only those that were changed
 
-    def vehicle(self, route: Route) -> VehicleType:
-        return next(vehicle for vehicle in self.garage if vehicle.id == route.vehicle)
+    def vehicle(self, vehicle_id: str) -> VehicleType:
+        return next(vehicle for vehicle in self.garage if vehicle.id == vehicle_id)
 
     def stop(self, stop_id: str) -> NetworkStop:
         return next(stop for stop in self.stops if stop.id == stop_id)
@@ -91,6 +92,36 @@ def tidy(network: Network) -> Network:
     routes = [replace(route, detours=[d for d in route.detours if d.points and (d.start, d.end) in route.pairs()])
               for route in network.routes]
     return replace(network, stops=[stop for stop in network.stops if stop.id in used], routes=routes)
+
+
+def other_way_round(route: Route) -> tuple[list[str], list[Detour]]:
+    """The stops and detours of the same loop in the opposite direction, from the same first stop."""
+    stops = route.stops[:1] + route.stops[:0:-1]
+    return stops, [Detour(d.end, d.start, d.points[::-1]) for d in reversed(route.detours)]
+
+
+def match_partners(network: Network, before: Network) -> Network:
+    """Keep each pair of partner loops the same, whichever of the two was changed.
+
+    Only the stops and the way between them are shared. Each has its own buses and times.
+    """
+    routes = {route.id: replace(route) for route in network.routes}
+    old = {route.id: (route.stops, route.detours) for route in before.routes}
+
+    def is_pair(route: Route, partner: Route | None) -> bool:
+        return partner is not None and partner is not route and partner.partner == route.id and route.shape == partner.shape == LOOP
+
+    pairs = [(route, routes[route.partner]) for route in routes.values() if is_pair(route, routes.get(route.partner))]
+    for route in set(routes) - {route.id for route, _ in pairs}:
+        routes[route].partner = None            # the other was deleted, or is no longer a loop
+    for route, partner in pairs:                # each pair comes up twice, but the second time they match
+        if (partner.stops, partner.detours) == other_way_round(route):
+            continue
+        if (route.stops, route.detours) != old.get(route.id):
+            partner.stops, partner.detours = other_way_round(route)
+        else:
+            route.stops, route.detours = other_way_round(partner)
+    return replace(network, routes=list(routes.values()))
 
 
 def stop_at(network: Network, location: Location, point: Point, on_road: Point) -> NetworkStop:
@@ -179,34 +210,25 @@ def find_mistakes(network: Network) -> list[str]:
             mistakes.append(f"{route.name} calls at a stop that doesn't exist.")
         if any(a == b for a, b in zip(route.stops, route.stops[1:])):
             mistakes.append(f"{route.name} calls at the same stop twice in a row.")
-        if route.vehicle not in in_garage:
-            mistakes.append(f"{route.name} uses a vehicle that isn't in the garage.")
         if route.shape not in (THERE_AND_BACK, LOOP):
             mistakes.append(f"{route.name} must go there and back, or in a loop.")
         if not re.fullmatch(r"#[0-9a-fA-F]{6}", route.color):
             mistakes.append(f"{route.name} has an unknown colour.")
-        if not (0 <= route.first <= route.last <= 30 * 60 and route.first < 24 * 60):
-            mistakes.append(f"{route.name} must have its last departure after its first.")
-        if not 1 <= route.every <= 240:
-            mistakes.append(f"{route.name} must run every 1 to 240 minutes.")
-        mistakes += _find_period_mistakes(route)
+        mistakes += _find_shift_mistakes(route, in_garage)
     return mistakes
 
 
-def _find_period_mistakes(route: Route) -> list[str]:
-    mistakes, free_from = [], 0
-    for period in route.periods:
-        if not (0 <= period.start < period.end <= 30 * 60 and period.start < 24 * 60):
-            mistakes.append(f"{route.name} has a time period that ends before it starts.")
-        if period.start < free_from:
-            mistakes.append(f"{route.name} has time periods that overlap.")
-        free_from = period.end
-        if (period.buses is None) == (period.every is None):
-            mistakes.append(f"Each time period of {route.name} needs a number of buses, or how often they run.")
-        elif not 1 <= (period.buses or period.every) <= 240:
-            mistakes.append(f"{route.name} needs from 1 to 240 in each time period.")
-    if route.periods and route.periods[-1].end - route.periods[0].start > 24 * 60:
-        mistakes.append(f"The time periods of {route.name} add up to more than a day.")
+def _find_shift_mistakes(route: Route, in_garage: set[str]) -> list[str]:
+    mistakes = [] if route.shifts else [f"{route.name} needs at least one vehicle."]
+    for shift in route.shifts:
+        if shift.vehicle not in in_garage:
+            mistakes.append(f"{route.name} uses a vehicle that isn't in the garage.")
+        if not (0 <= shift.start <= shift.end <= 30 * 60 and shift.start < 24 * 60) or shift.end - shift.start > 24 * 60:
+            mistakes.append(f"{route.name} must have its last departure after its first, and within a day of it.")
+        if (shift.count is None) == (shift.every is None):
+            mistakes.append(f"{route.name} needs a number of vehicles, or how often they run.")
+        elif not 1 <= (shift.every if shift.count is None else shift.count) <= 240:
+            mistakes.append(f"{route.name} needs from 1 to 240 vehicles, or minutes between them.")
     return mistakes
 
 

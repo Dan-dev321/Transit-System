@@ -11,7 +11,8 @@ from transit import settings, storage
 from transit.coming_and_going import Settings
 from transit.day_types import WEEKDAY
 from transit.demand import count_people, work_out_demand
-from transit.lines import Pathfinders, make_timetable, trace
+from transit.lines import Pathfinders, trace, trace_network
+from transit.network import Shift
 from transit.passengers import _who_pays, count_passengers
 from transit.settings import make_rules
 from transit.vehicles import usual_garage
@@ -21,7 +22,7 @@ def result_with(town=None, network=None, **changes):
     if not town:
         town, network = town_with_buses()
     rules = make_rules(changes)
-    lines = [trace(r, network, Pathfinders(town), rules) for r in network.routes]
+    lines = trace_network(network, Pathfinders(town), rules)
     demand = work_out_demand(count_people(town, people_per_home=rules.people_per_home, homes_occupied=rules.homes_occupied),
                              Settings(visitors=0), rules=rules)
     return count_passengers(demand, network, lines, town, rules)
@@ -73,7 +74,7 @@ def test_expensive_fuel_moves_drivers_onto_buses():
 
 def test_traffic_slows_buses_down():
     town, network = town_with_buses()
-    minutes = [make_timetable(trace(network.routes[0], network, Pathfinders(town), make_rules({"traffic": traffic}))).minutes_out
+    minutes = [trace(network.routes[0], network, Pathfinders(town), make_rules({"traffic": traffic}))[0].timetable.minutes_out
                for traffic in (1, 0.5)]
     at_stops = 2 * 30 / 60
     assert minutes[1] - at_stops == pytest.approx(2 * (minutes[0] - at_stops))
@@ -120,9 +121,9 @@ def test_no_sensitivity_means_choosing_at_random():
 def test_a_small_bus_costs_less_but_fills_up():
     town, network = town_with_buses(every=60)
     town.neighbourhoods[0].homes = 4000
-    network.routes[0].vehicle = "large"
+    network.routes[0].shifts[0].vehicle = "large"
     large = result_with(town, network)
-    network.routes[0].vehicle = "small"
+    network.routes[0].shifts[0].vehicle = "small"
     small = result_with(town, network)
     assert small.lines[0].cost < large.lines[0].cost and small.riders == pytest.approx(large.riders)
     assert not large.warnings and "larger vehicle" in small.warnings[0]
@@ -133,11 +134,16 @@ def test_older_files_still_open(tmp_path):
     storage.add_network("test", network_of(stop("a", 0, 0), stop("b", 200, 0), routes=[route("1", ["a", "b"])]), tmp_path)
     path = tmp_path / "networks" / "test" / "test.json"
     data = json.loads(path.read_text())
-    del data["garage"], data["settings"], data["routes"][0]["vehicle"]
-    data["routes"][0]["mode"] = "bus"
+    del data["garage"], data["settings"], data["routes"][0]["shifts"]
+    data["routes"][0] |= {"mode": "bus", "first": 400, "last": 900, "every": 12}
     path.write_text(json.dumps(data))
     network = storage.load_network("test", "test", tmp_path)
-    assert network.vehicle(network.routes[0]).capacity == 75 and network.settings == {}
+    assert network.routes[0].shifts == [Shift("large", 400, 900, every=12)] and network.settings == {}
+
+    # The version after that could divide the day into periods.
+    data["routes"][0] |= {"vehicle": "small", "periods": [{"start": 360, "end": 600, "buses": 3, "every": None}, {"start": 600, "end": 900, "buses": None, "every": 20}]}
+    path.write_text(json.dumps(data))
+    assert storage.load_network("test", "test", tmp_path).routes[0].shifts == [Shift("small", 360, 600, count=3), Shift("small", 600, 900, every=20)]
 
     (tmp_path / "settings").mkdir()
     (tmp_path / "settings" / "test.json").write_text('{"work_in": null, "visitors": 80, "leaving": null, "can_drive": 40}')

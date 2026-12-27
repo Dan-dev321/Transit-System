@@ -4,7 +4,7 @@ Stage 2 worked out every trip people want to make. This part works out how many 
 
 ## Using it
 
-Click a route to see its main figures, how full it gets through the day, and **All the figures** for the detail. The chart symbol at the top opens the results for the whole network.
+Click a route to see its main figures, how full it gets through the day (as a percentage, because its buses can be different sizes), and **All the figures** for the detail. The chart symbol at the top opens the results for the whole network.
 
 | Button | What the map shows |
 |---|---|

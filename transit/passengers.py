@@ -251,6 +251,6 @@ def _nearest_walk(places: list, stops: np.ndarray, centre, rules) -> np.ndarray:
 def _find_problems(result: Passengers, lines: list[Line]) -> list[str]:
     return [
         f"Route {line.route.name} is too full around {use.fullest_hour:02}:00, with about {use.fullest:.0f} people for "
-        f"each {line.mode.vehicle} and room for {line.vehicle.capacity}. Run it more often, or use a larger vehicle."
+        f"each {line.vehicle.name} and room for {line.vehicle.capacity}. Run it more often, or use a larger vehicle."
         for line, use in zip(lines, result.lines) if use.fullest > line.vehicle.capacity
     ]

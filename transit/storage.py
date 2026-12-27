@@ -9,7 +9,7 @@ from pathlib import Path
 from transit.calendar import Calendar, read_calendar
 from transit.coming_and_going import MOST_PERCENT, Settings
 from transit.location import Location, Neighbourhood, Place, Road, Scenery, Stop
-from transit.network import Detour, Network, NetworkStop, Period, Route
+from transit.network import Detour, Network, NetworkStop, Route, Shift
 from transit.settings import BY_ID
 from transit.vehicles import VehicleType, usual_garage
 
@@ -163,13 +163,24 @@ def read_network(data: dict) -> Network:
     """Build a Network from plain dictionaries, either from a file or sent by the page."""
     routes = []
     for route in data["routes"]:
-        # Older files said which kind of transport a route used. Its vehicle now says that.
-        kept = {name: value for name, value in route.items() if name != "mode"}
-        routes.append(Route(**{**kept, "detours": [Detour(**detour) for detour in route.get("detours", [])],
-                               "periods": [Period(**period) for period in route.get("periods", [])]}))
+        if "shifts" not in route:
+            route = _with_shifts(route)
+        routes.append(Route(**{**route, "detours": [Detour(**detour) for detour in route.get("detours", [])],
+                               "shifts": [Shift(**shift) for shift in route["shifts"]]}))
     garage = [VehicleType(**vehicle) for vehicle in data["garage"]] if "garage" in data else usual_garage()
     return Network(data["name"], [NetworkStop(**stop) for stop in data["stops"]], routes, garage,
                    dict(data.get("settings", {})))
+
+
+def _with_shifts(route: dict) -> dict:
+    """Older files gave each route one type of vehicle, with one timetable or several periods."""
+    old = {"mode", "vehicle", "first", "last", "every", "periods"}
+    vehicle = route.get("vehicle", "large")
+    shifts = [{"vehicle": vehicle, "start": period["start"], "end": period["end"], "count": period.get("buses"), "every": period.get("every")}
+              for period in route.get("periods") or []]
+    if not shifts:
+        shifts = [{"vehicle": vehicle, "start": route.get("first", 360), "end": route.get("last", 1380), "every": route.get("every", 15)}]
+    return {**{name: value for name, value in route.items() if name not in old}, "shifts": shifts}
 
 
 def _write_network(path: Path, network: Network) -> None:

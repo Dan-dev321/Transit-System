@@ -10,7 +10,7 @@ from transit.choices import driving_time, share_using_transit, walking_time
 from transit.coming_and_going import Settings
 from transit.demand import count_people, work_out_demand
 from transit.journeys import Journeys, Service, _choose_routes, make_services
-from transit.lines import Pathfinders, trace
+from transit.lines import Pathfinders, trace, trace_network
 from transit.location import Road, Stop
 from transit.network import LOOP
 from transit.passengers import count_passengers, departures_in_hour, running_costs
@@ -130,7 +130,7 @@ def town_with_buses(every=15, stops=None, stations=(), **options):
 
 
 def result_for(town, network, can_drive=70, settings=Settings(visitors=0)):
-    lines = [trace(r, network, Pathfinders(town)) for r in network.routes]
+    lines = trace_network(network, Pathfinders(town))
     return count_passengers(work_out_demand(count_people(town), settings), network, lines, town, make_rules({"can_drive": can_drive}))
 
 
@@ -187,14 +187,14 @@ def test_full_buses_are_pointed_out():
 
 def test_departures_are_counted_in_each_hour_even_after_midnight():
     network = network_of(stop("a", 0, 0), stop("b", 400, 0), routes=[route("1", ["a", "b"], first=390, last=1470, every=20)])
-    line = trace(network.routes[0], network, Pathfinders(grid()))
+    line = trace(network.routes[0], network, Pathfinders(grid()))[0]
     counts = [departures_in_hour(line, hour) for hour in range(24)]
     assert counts[6] == 2 and counts[7] == 3 and counts[0] == 2 and counts[3] == 0 and sum(counts) == 55
 
 
 def test_running_cost():
     network = network_of(stop("a", 0, 0), stop("b", 400, 0), routes=[route("1", ["a", "b"], first=360, last=420, every=5)])
-    line = trace(network.routes[0], network, Pathfinders(grid()))
+    line = trace(network.routes[0], network, Pathfinders(grid()))[0]
     # 35 litres for 100 km at €1.70, and €0.60 a km for repairs.
     expected = 13 * 12.37 / 60 * 45 + 10.4 * (0.35 * 1.70 + 0.60) + 3 * 120
     assert sum(running_costs(line).values()) == pytest.approx(expected, rel=0.01)
@@ -203,7 +203,7 @@ def test_running_cost():
 def test_loops_and_both_directions_become_services():
     stops = [stop("a", 100, 0), stop("b", 200, 100), stop("c", 0, 100)]
     network = network_of(*stops, routes=[route("1", ["a", "b", "c"], shape=LOOP), route("2", ["a", "b"])])
-    lines = [trace(r, network, Pathfinders(grid())) for r in network.routes]
+    lines = trace_network(network, Pathfinders(grid()))
     loop, out, back = make_services(lines, {"a": 0, "b": 1, "c": 2})
     assert loop.stops == [0, 1, 2] and loop.is_loop and loop.after(2) == 0
     assert out.stops == [0, 1] and back.stops == [1, 0] and back.going_back

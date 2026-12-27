@@ -12,25 +12,44 @@ SIDES = [0, 1, -1, 2, -2, 3, -3, 4, -4]     # the middle of the road first, then
 
 
 def describe_network(network: Network, pathfinders: Pathfinders, rules=make_rules()) -> dict:
-    lines = [trace(route, network, pathfinders, rules) for route in network.routes]
-    used = [_roads_used(line, pathfinders) for line in lines]
+    traced = [trace(route, network, pathfinders, rules) for route in network.routes]
+    used = [[piece for line in lines for piece in _roads_used(line, pathfinders)] for lines in traced]
     sides = _choose_sides([{road for road, *_ in pieces} for pieces in used])
     return {
         "network": asdict(network),
         "lines": [
             {
-                "route": line.route.id,
+                "route": lines[0].route.id,
                 "side": side,
-                "legs": [_describe_leg(leg, pathfinders[line.mode.runs_on]) for leg in line.out],
-                "pieces": _pieces_to_draw(pieces, pathfinders[line.mode.runs_on]),
-                "metres_out": round(sum(leg.metres for leg in line.out)),
-                "metres_back": round(sum(leg.metres for leg in line.back)),
-                **asdict(line.timetable),
+                # Every type of vehicle goes the same way, or very nearly, so the first will do.
+                "legs": [_describe_leg(leg, pathfinders[lines[0].mode.runs_on]) for leg in lines[0].out],
+                "pieces": _pieces_to_draw(pieces, pathfinders[lines[0].mode.runs_on]),
+                "metres_out": round(sum(leg.metres for leg in lines[0].out)),
+                "metres_back": round(sum(leg.metres for leg in lines[0].back)),
+                **_describe_timetables(lines),
             }
-            for line, pieces, side in zip(lines, used, sides)
+            for lines, pieces, side in zip(traced, used, sides)
         ],
         "real_stops": [asdict(stop) for stop in real_stops(pathfinders.location)],
         "modes": [asdict(mode) for mode in MODES.values()],
+    }
+
+
+def _describe_timetables(lines: list[Line]) -> dict:
+    """The whole route's totals, then each type of vehicle, then each shift."""
+    timetables = [line.timetable for line in lines]
+    return {
+        "vehicles": sum(timetable.vehicles for timetable in timetables),
+        "departures": sum(timetable.departures for timetable in timetables),
+        "km_per_day": sum(timetable.km_per_day for timetable in timetables),
+        "kinds": [{
+            "vehicle": line.vehicle.id, "minutes_out": line.timetable.minutes_out, "minutes_back": line.timetable.minutes_back,
+            "round_trip_min": line.timetable.round_trip_min, "vehicles": line.timetable.vehicles,
+        } for line in lines],
+        "shifts": sorted(({
+            "shift": spell.shift, "vehicle": line.vehicle.id, "start": spell.start, "end": spell.end, "every": spell.every,
+            "vehicles": spell.vehicles, "first": spell.times[0],
+        } for line in lines for spell in line.timetable.spells), key=lambda shift: shift["shift"]),
     }
 
 

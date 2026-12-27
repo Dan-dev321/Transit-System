@@ -8,23 +8,37 @@ This guide covers stops, routes and timetables. [Passengers](stage-3-passengers.
 2. Click the map to place stops. The route follows the quickest roads between them.
 3. Drag the route to send it another way. A dot marks where you dragged it; click the dot to undo that.
 4. Click the route to add a stop part way along, or click the first stop and choose **Finish as a loop**.
-5. Choose a vehicle, and either how many buses to use or how often they run. Press **Done**.
+5. Choose a vehicle, and either how many to use or how often they run. Press **Done**.
 6. Click any stop on the route to rename it, remove it, or add another after it.
 
 Each location can have several networks, called plans on the page. Click the green sign to see them. **Copy** one to try a different version and keep the original.
 
-## Different times of day
+## Several kinds of bus, and different times
 
-Press the button under **Times**, then **Change it through the day**. Each row is one part of the day:
+Press the button under **Buses and times**. A route has a list of **shifts**. Each is some vehicles of one type, and when they run. For example:
 
-| From | To | Buses | Every |
-|---|---|---|---|
-| 06:00 | 10:00 | 3 | *22* |
-| 10:00 | 16:00 | 2 | *33* |
+| Vehicle | How many | Every | First leaves | Last leaves |
+|---|---|---|---|---|
+| 55-seat bus | 3 | *22* | 06:00 | 23:00 |
+| 20-seat bus | 2 | *33* | 07:00 | 09:30 |
 
-Type in either **Buses** or **Every**, and the other is worked out. The one in italics follows from the other, so if you make the route longer, 3 buses stay 3 buses and run less often.
+- Type in either **How many** or **Every**, and the other is worked out. The one in italics follows from the other, so if you make the route longer, 3 buses stay 3 buses and run less often.
+- **Add more buses** adds a row. The rows can overlap.
+- **Split** divides a row's hours in two, so that you can use a different number in each half.
 
-`_make_spells` in `lines.py` does this. For 3 buses on a round trip of 65 minutes, one can leave every 65 ÷ 3 = 21.7 minutes. That is rounded **up** to 22, because rounding down would need a fourth bus.
+For 3 buses on a round trip of 65 minutes, one can leave every 65 ÷ 3 = 21.7 minutes. That is rounded **up** to 22, because rounding down would need a fourth bus.
+
+Two buses leaving together are hardly better than one. So when shifts overlap, `_best_delay` in `lines.py` holds the extra buses back for a few minutes, until they leave in the gaps between the others.
+
+In the code, a route that uses two types of vehicle becomes two **lines**. They share the route's name, stops and passengers, but each has its own speed, size and timetable. People waiting take whichever comes first.
+
+## Loops both ways
+
+Choose **Loop**, then **Add a reverse loop**. This makes a second route with the same stops in the opposite order, so that nobody has to ride most of the way round to go back one stop.
+
+The two are partners: change the stops of either one and the other follows. Each has its own buses and times. **Unlink** separates them.
+
+`match_partners` in `network.py` keeps them the same. It compares each of the pair with how it was before, to see which one was changed. Reversing a loop keeps its first stop first, so a, b, c, d becomes a, d, c, b. Doing it twice gives back the original.
 
 ## Shared stops
 
@@ -101,4 +115,5 @@ Stops, sharing, timetables and drawing already work with any mode. `test_a_new_m
 2. A round trip takes 31 minutes with a bus every 15. How many buses? What if you cut 2 minutes from it?
 3. Why would Dijkstra's algorithm fail if a road could have a negative time?
 4. In `move_stop`, why is `s != stops[i - 1]` needed after two stops are joined?
-5. Change `SAME_STOP_M` to 150. What gets easier, and what gets worse?
+5. If a loop has n stops, how many stops further is the longest ride with one direction? And with both?
+6. Change `SAME_STOP_M` to 150. What gets easier, and what gets worse?

@@ -53,7 +53,7 @@ The settings marked `fitted=True` were matched to Kilkenny's real buses. If you 
 | `plan.js` | The open network, and every change to it |
 | `watch.js` | Watch mode, and the card for a route |
 | `symbols.js`, `ui.js` | The symbols on buttons, and small pieces that several files use, such as the bars for each hour |
-| `editor.js`, `timetable.js` | Edit mode, and the card for a route's times |
+| `editor.js`, `timetable.js` | Edit mode, and its card for buses and times |
 | `live.js`, `live-map.js` | The [live world](stage-3-live-world.md): its clock, and drawing what moves |
 | `results.js`, `settings.js`, `garage.js`, `demand.js`, `buildings.js` | One drawer each |
 | `visuals.js` | How much is drawn |

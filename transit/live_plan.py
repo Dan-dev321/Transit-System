@@ -41,12 +41,12 @@ class Trip:
 
     @property
     def key(self) -> tuple[str, bool]:
-        return self.line.route.id, self.going_back
+        return self.line.id, self.going_back
 
 
 @dataclass
 class Schedule:
-    """One route's timetable. Times are in seconds after midnight."""
+    """One line's timetable. Times are in seconds after midnight."""
     line: Line
     out: Trip
     back: Trip | None
@@ -60,7 +60,7 @@ class Schedule:
         return found and found[0]
 
     def vehicles_for_next(self, after: float) -> int:
-        """How many vehicles the route can use around its next departure."""
+        """How many vehicles the line can use around its next departure."""
         found = self._find_next(after)
         return found[1] if found else 0
 
@@ -88,7 +88,7 @@ class LivePlan:
         self.forecast = Forecast(demand, network, lines, pathfinders.location, rules)
         self.number = {stop.id: i for i, stop in enumerate(network.stops)}
         self.stop_ids = [stop.id for stop in network.stops]
-        self.schedules: dict[str, Schedule] = {}
+        self.schedules: dict[str, Schedule] = {}       # for each line
         self.trips: list[Trip] = []             # in the same order as the forecast's services
         for line in lines:
             if line.out:
@@ -107,9 +107,9 @@ class LivePlan:
             back = Trip(line, True, len(self.trips), [line.back[0].start] + [leg.end for leg in line.back], line.back,
                         out.planned[-1] + wait)
             self.trips.append(back)
-        self.schedules[line.route.id] = Schedule(
-            line, out, back, [time * 60 for time in timetable.times],
-            [spell.vehicles for spell in timetable.spells for _ in spell.times], round_trip)
+        self.schedules[line.id] = Schedule(
+            line, out, back, [time * 60 for time, _ in timetable.departing],
+            [vehicles for _, vehicles in timetable.departing], round_trip)
 
     def choices(self, hour: int):
         """How people would travel in an hour, or None if nothing sets off."""
@@ -191,7 +191,7 @@ class Crowd:
     def suitable(self, stop: str, destination: str, vehicles: int) -> dict[tuple, int]:
         """What somebody would board at a stop if they can use up to `vehicles` more.
 
-        Returns {(route id, going back, call): how many legs they would stay on for}.
+        Returns {(line id, going back, call): how many legs they would stay on for}.
         """
         key = stop, destination, vehicles
         if key not in self._suitable:
@@ -223,21 +223,21 @@ class Crowd:
 
     def wants(self, suitable: dict[tuple, int]) -> str:
         """The routes somebody is waiting for, such as "r1" or "r1,r3" if either will do."""
-        return ",".join(sorted({route for route, _, _ in suitable}))
+        return ",".join(sorted({self.plan.schedules[line].line.route.id for line, _, _ in suitable}))
 
     def time_to_leave(self, stop: str, destination: str, vehicles: int, now: float, rng) -> float | None:
         """When somebody ready at `now` gets to the stop, or None if nothing is coming.
 
         If it is a long wait, they look up the time and arrive shortly before it leaves.
         """
-        calls = (self.plan.schedules[route].next_call(self._trip(route, back), call, now)
-                 for route, back, call in self.suitable(stop, destination, vehicles))
+        calls = (self.plan.schedules[line].next_call(self._trip(line, back), call, now)
+                 for line, back, call in self.suitable(stop, destination, vehicles))
         soonest = min((time for time in calls if time is not None), default=None)
         longest = 2 * self.plan.rules.longest_wait * 60        # so that the average is longest_wait
         if soonest is None or soonest - now > DAY / 6:
             return None
         return now if soonest - now <= longest else soonest - rng.random() * longest
 
-    def _trip(self, route: str, going_back: bool) -> Trip:
-        schedule = self.plan.schedules[route]
+    def _trip(self, line: str, going_back: bool) -> Trip:
+        schedule = self.plan.schedules[line]
         return schedule.back if going_back else schedule.out

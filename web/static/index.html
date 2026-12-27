@@ -262,16 +262,17 @@
         <div id="route-editor" hidden>
           <div id="route-fields">
             <div><label for="route-name">Route</label><input id="route-name" maxlength="30"></div>
-            <div><label for="route-vehicle">Vehicle</label><select id="route-vehicle"></select></div>
-            <div class="same-all-day"><label for="buses">Buses</label><input id="buses" type="number" min="1" max="240"></div>
-            <div class="same-all-day"><label for="every">Every (min)</label><input id="every" type="number" min="1" max="240"></div>
-            <div><span class="label" id="times-label">Times</span><button type="button" id="show-timetable" aria-describedby="times-label"></button></div>
+            <div class="one-kind"><label for="route-vehicle">Vehicle</label><select id="route-vehicle"></select></div>
+            <div class="one-kind"><label for="buses">Buses</label><input id="buses" type="number" min="1" max="240"></div>
+            <div class="one-kind"><label for="every">Every (min)</label><input id="every" type="number" min="1" max="240"></div>
+            <div><span class="label" id="times-label">Buses and times</span><button type="button" id="show-timetable" aria-describedby="times-label"></button></div>
             <div><span class="label" id="shape-label">Direction</span>
               <div id="route-shape" class="switch" role="group" aria-labelledby="shape-label">
                 <button type="button" value="there_and_back">There and back</button>
                 <button type="button" value="loop">Loop</button>
               </div>
             </div>
+            <div id="reverse-field"><span class="label">Other way round</span><div id="reverse"></div></div>
             <div><span class="label" id="color-label">Colour</span><div id="route-colors" role="group" aria-labelledby="color-label"></div></div>
             <div class="actions">
               <button type="button" id="show-stops"></button>

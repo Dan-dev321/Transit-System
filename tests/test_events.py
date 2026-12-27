@@ -14,7 +14,7 @@ from transit.coming_and_going import Settings
 from transit.day_types import WEEKDAY, WEEKEND_HOURS
 from transit.demand import count_people, work_out_demand
 from transit.event_travel import EventTravel, _spread
-from transit.lines import Pathfinders, trace
+from transit.lines import Pathfinders, trace_network
 from transit.live_plan import DAY, LivePlan
 from transit.location import Stop
 from transit.settings import make_rules
@@ -34,7 +34,7 @@ def plan_with(calendar, every=10, town=None, network=None, **changes):
     town, network = town or usual_town, network or usual_network
     town.places.append(place("shop", "shop=mall", 52.6405, size=60))
     rules, finders = make_rules(changes), Pathfinders(town)
-    lines = [trace(r, network, finders, rules) for r in network.routes]
+    lines = trace_network(network, finders, rules)
     return LivePlan(network, lines, work_out_demand(count_people(town), Settings(visitors=0)), finders, rules, calendar)
 
 

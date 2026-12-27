@@ -41,7 +41,7 @@ function drawVehicle(vehicle) {
   box.addEventListener("toggle", () => { if (box.open) opened.add(id); else opened.delete(id); });
 
   const summary = document.createElement("summary");
-  const users = network().routes.filter((route) => route.vehicle === id);
+  const users = network().routes.filter((route) => route.shifts.some(({ vehicle: used }) => used === id));
   const list = document.createElement("span");
   list.className = "badges";
   list.append(...users.map((route) => badge(route)));

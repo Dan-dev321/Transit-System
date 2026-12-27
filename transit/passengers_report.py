@@ -10,6 +10,7 @@ from transit.passengers import Passengers
 from transit.settings import make_rules
 
 MOST_AREAS = 5
+LONGEST_GAP_MIN = 240           # after a longer gap than this, the route has simply stopped for a while
 
 
 def describe_passengers(result: Passengers, demand: Demand, network: Network, lines: list[Line],
@@ -34,15 +35,8 @@ def describe_passengers(result: Passengers, demand: Demand, network: Network, li
         "cost_each": round(cost / result.riders, 2) if result.riders >= 1 else None,
         "boardings": round(boardings),
         "warnings": result.warnings,
-        "lines": {
-            line.route.id: {
-                "boardings": round(use.boardings), "fullest": round(use.fullest), "fullest_hour": use.fullest_hour,
-                "fullness": [round(people) for people in use.fullness], "costs": {part: round(cost) for part, cost in use.costs.items()},
-                "wait_min": _usual_wait(line, rules),
-                "capacity": line.vehicle.capacity, "cost": round(use.cost), "income": round(use.income),
-                "cost_each": round(use.cost / use.boardings, 2) if use.boardings >= 1 else None,
-            } for line, use in zip(lines, result.lines)
-        },
+        "lines": {route.id: _describe_route([(line, use) for line, use in zip(lines, result.lines) if line.route.id == route.id], rules)
+                  for route in network.routes},
         "stops": {stop.id: round(count) for stop, count in zip(network.stops, result.stop_boardings)},
         "easy_walk_min": rules.easy_walk, "longest_walk_min": rules.longest_walk,
         # Rounded up, so that nobody is said to be closer than they are. None means there are no stops.
@@ -66,17 +60,34 @@ def _far_areas(demand: Demand, residents: np.ndarray, walk: np.ndarray, easy_wal
             for zone in worst]
 
 
-def _usual_wait(line: Line, rules) -> int | None:
-    """Minutes people wait for this route on average, over the whole day.
+def _describe_route(used: list[tuple], rules) -> dict:
+    """Add up the lines of one route. Each is a (Line, LineUse)."""
+    boardings, income = (sum(getattr(use, name) for _, use in used) for name in ("boardings", "income"))
+    costs = {part: round(sum(use.costs[part] for _, use in used)) for part in used[0][1].costs}
+    line, use = max(used, key=lambda pair: pair[1].fullest / pair[0].vehicle.capacity)      # whichever gets fullest
+    return {
+        "boardings": round(boardings), "income": round(income), "costs": costs, "cost": sum(costs.values()),
+        "wait_min": _usual_wait([line for line, _ in used], rules),
+        # As percentages, because the vehicles can be different sizes.
+        "fullness": [round(100 * max(use.fullness[hour] / line.vehicle.capacity for line, use in used)) for hour in range(24)],
+        "fullest": round(use.fullest), "fullest_hour": use.fullest_hour, "fullest_vehicle": line.vehicle.id, "capacity": line.vehicle.capacity,
+        "kinds": [{"vehicle": line.vehicle.id, "boardings": round(use.boardings), "cost": round(use.cost), "fullest": round(use.fullest)}
+                  for line, use in used],
+    }
 
-    It is half the gap between departures, unless they look up the time first.
+
+def _usual_wait(lines: list[Line], rules) -> int | None:
+    """Minutes people wait for this route on average, whichever type of vehicle comes.
+
+    In a gap of g minutes, people wait g / 2 on average, unless they look up the time first.
+    More people turn up in a long gap than a short one, so each gap counts g times.
     """
-    spells = line.timetable.spells
-    minutes = sum(spell.end - spell.start for spell in spells)
-    if not minutes:
+    times = sorted(time for line in lines for time in line.timetable.times)
+    gaps = [after - before for before, after in zip(times, times[1:])]
+    gaps = [gap for gap in gaps if gap <= LONGEST_GAP_MIN]
+    if not sum(gaps):
         return None
-    gap = sum((spell.end - spell.start) * spell.every for spell in spells) / minutes
-    return round(min(gap / 2, rules.longest_wait))
+    return round(sum(gap * min(gap / 2, rules.longest_wait) for gap in gaps) / sum(gaps))
 
 
 def _loads_by_road(result: Passengers, lines: list[Line], pathfinders: Pathfinders) -> list[dict]:

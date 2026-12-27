@@ -8,6 +8,7 @@ import * as liveMap from "./live-map.js";
 import * as results from "./results.js";
 import { isEditing, isOpen, onScreenChange, update } from "./screen.js";
 import { symbol } from "./symbols.js";
+import { describeShift } from "./timetable.js";
 import {
   badge, balance, byId, clock, count, euros, figures, hourBars, km, roughly, smallButton, textSpan, tiles, vehicles,
 } from "./ui.js";
@@ -146,7 +147,7 @@ function drawHeadline() {
 let showsFigures = false;       // whether "All the figures" is open, so that it stays that way
 
 function drawRoute(route) {
-  const line = lineOf(route.id), use = results.forRoute(route.id), vehicle = vehicleCalled(route.vehicle);
+  const line = lineOf(route.id), use = results.forRoute(route.id), vehicle = vehicleCalled(route.shifts[0].vehicle);
   const edit = smallButton("Edit this route", () => whenEditing(route.id));
   edit.prepend(symbol("pencil"));
   if (route.stops.length < 2) {
@@ -167,20 +168,24 @@ function drawRoute(route) {
     box.className = "tiles";
     box.append(...tiles([[roughly(use.boardings), "passengers"],
       [use.wait_min === null ? "–" : `${use.wait_min} min`, "usual wait"], [balance(profit), profit < 0 ? "loss" : "profit"]]));
-    summary.push(box, heading(`People on the fullest ${vehicles(plan.answer.modes, vehicle, 1).slice(2)}`),
-      hourBars(use.fullness, { color: route.color, full: use.capacity, describe: (people) => `${people} of ${use.capacity} people` }));
+    summary.push(box, heading(`How full the fullest ${vehicles(plan.answer.modes, vehicle, 1).slice(2)} is`),
+      hourBars(use.fullness, { color: route.color, full: 100, describe: (percent) => `${percent}% full` }));
   }
-  showCard(badge(route), [now, ...summary, heading("What runs"), whatRuns(route, line, vehicle), edit, allFigures(line, use, vehicle)], () => select(null));
+  showCard(badge(route), [now, ...summary, heading("What runs"), whatRuns(line), edit, allFigures(line, use)], () => select(null));
 }
 
-function whatRuns(route, line, vehicle) {
-  const wholeDay = route.periods.length === 0;
-  return figures(line.spells.map(({ start, end, every, vehicles: number }) =>
-    [`${number} × ${vehicle.name}`, `${wholeDay ? "All day" : `${clock(start)} to ${clock(end)}`}, every ${every} min`]));
+const ALL_DAY = 14 * 60;        // running for at least this many minutes
+
+function whatRuns(line) {
+  const list = figures(line.shifts.map((shift) => [describeShift(shift),
+    `${shift.end - shift.start >= ALL_DAY ? "All day" : `${clock(shift.start)} to ${clock(shift.end)}`}, every ${shift.every} min`]));
+  list.classList.add("runs");
+  return list;
 }
 
 // For people who like numbers.
-function allFigures(line, use, vehicle) {
+function allFigures(line, use) {
+  const [usual] = line.kinds, isMixed = line.kinds.length > 1, nameOf = ({ vehicle }) => vehicleCalled(vehicle).name;
   const metres = line.metres_out + line.metres_back, km_a_day = line.km_per_day;
   const each = (total, amount, decimals = 2) => (amount > 0 ? euros(total / amount, decimals) : "–");
   const part = (name, rows) => [heading(name), figures(rows)];
@@ -195,8 +200,8 @@ function allFigures(line, use, vehicle) {
     ...part("The route", [
       ["Stops", String(line.legs.length + (line.metres_back ? 1 : 0))],
       ["Length, one way", km(line.metres_out)],
-      ["Average speed with stops", `${Math.round(metres / 1000 / ((line.minutes_out + line.minutes_back) / 60))} km/h`],
-      ["Round trip with breaks", `${Math.round(line.round_trip_min)} min`],
+      ["Average speed with stops", `${Math.round(metres / 1000 / ((usual.minutes_out + usual.minutes_back) / 60))} km/h`],
+      ...line.kinds.map((kind) => [isMixed ? `Round trip by ${nameOf(kind)}` : "Round trip with breaks", `${Math.round(kind.round_trip_min)} min`]),
       ["Vehicles needed", String(line.vehicles)],
       ["Departures a day", String(line.departures)],
       ["Distance a day", `${Math.round(km_a_day).toLocaleString()} km`],
@@ -204,6 +209,7 @@ function allFigures(line, use, vehicle) {
     ...(use ? [
       ...part("Passengers", [
         ["Usually fullest", use.fullest_hour === null ? "–" : `${use.fullest} of ${use.capacity}, at ${clock(use.fullest_hour * 60)}`],
+        ...(isMixed ? use.kinds.map((kind) => [`On the ${nameOf(kind)}`, roughly(kind.boardings)]) : []),
         ["For each departure", line.departures ? (use.boardings / line.departures).toFixed(1) : "–"],
         ["For each kilometre", km_a_day ? (use.boardings / km_a_day).toFixed(1) : "–"],
       ]),
@@ -212,7 +218,8 @@ function allFigures(line, use, vehicle) {
         ["Drivers and staff", euros(use.costs.drivers)],
         ["Fuel", euros(use.costs.fuel)],
         ["Repairs and tyres", euros(use.costs.repairs)],
-        [`Owning the ${vehicle.name}`, euros(use.costs.vehicles)],
+        ["Owning the vehicles", euros(use.costs.vehicles)],
+        ...(isMixed ? use.kinds.map((kind) => [`Cost of the ${nameOf(kind)}`, euros(kind.cost)]) : []),
         ["All costs", euros(use.cost)],
         ["Cost for each passenger", each(use.cost, use.boardings)],
         ["Cost for each kilometre", each(use.cost, km_a_day)],

@@ -73,7 +73,7 @@ export function hourBars(values, { color, describe, full = 0 }) {
     return bar;
   }));
   if (full) {
-    const line = Object.assign(textSpan(`Full at ${full}`), { className: "full" });
+    const line = Object.assign(textSpan(full === 100 ? "Full" : `Full at ${full}`), { className: "full" });
     line.style.bottom = `${100 * full / top}%`;
     bars.append(line);
   }

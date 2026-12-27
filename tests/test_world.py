@@ -11,10 +11,10 @@ from tests.test_passengers import town_with_buses
 from transit import storage
 from transit.coming_and_going import Settings
 from transit.demand import count_people, work_out_demand
-from transit.lines import Pathfinders, make_timetable, trace
+from transit.lines import Pathfinders, trace_network
 from transit.live_plan import DAY, LivePlan
 from transit.location import Road
-from transit.network import LOOP, Network, NetworkStop, Period, Route, tidy
+from transit.network import LOOP, Network, NetworkStop, Route, Shift, tidy
 from transit.network_report import leg_points
 from transit.passengers import count_passengers
 from transit.settings import make_rules
@@ -25,7 +25,7 @@ from web.server import create_app
 
 def plan_for(town, network, **changes):
     rules, finders = make_rules(changes), Pathfinders(town)
-    lines = [trace(r, network, finders, rules) for r in network.routes]
+    lines = trace_network(network, finders, rules)
     return LivePlan(network, lines, work_out_demand(count_people(town), Settings(visitors=0)), finders, rules)
 
 
@@ -68,17 +68,17 @@ def test_buses_leave_on_time_and_never_early():
     world.film = Film()
     world.advance(12 * HOUR)
     assert all(hop["late"] < 1 for hop in world.film.hops)
-    schedule = world.plan.schedules["1"]
+    schedule = world.plan.schedules["1:large"]
     first_leg = world.shapes.index(tuple(leg_points(schedule.line.out[0], world.plan.pathfinders["roads"])))
     leaves = [hop["leaves"] for hop in world.film.hops if hop["shape"] == first_leg]
     on_time = [7.25 * HOUR + 15 * MINUTE * i for i in range(20)]
     assert len(leaves) == 20 and all(0 <= real - planned < MINUTE for real, planned in zip(leaves, on_time))
-    assert len(world.vehicles) == make_timetable(schedule.line).vehicles
+    assert len(world.vehicles) == schedule.line.timetable.vehicles
 
 
 def test_buses_after_midnight_belong_to_the_day_before():
     town, network = town_with_buses(first=20 * 60, last=25 * 60, every=60)
-    schedule = plan_for(town, network).schedules["1"]
+    schedule = plan_for(town, network).schedules["1:large"]
     assert schedule.next_departure(1 * HOUR) == 20 * HOUR
     assert schedule.next_departure(23.5 * HOUR) == 24 * HOUR
     assert schedule.next_departure(24 * HOUR) == 25 * HOUR
@@ -137,10 +137,10 @@ def test_spare_buses_go_home_when_there_is_less_to_do():
     world = world_for(town, network)
     before = len(world.vehicles)
     fewer = copy.deepcopy(network)
-    fewer.routes[0].every = 30
+    fewer.routes[0].shifts[0].every = 30
     world.change_plan(plan_for(town, fewer))
     world.advance(world.clock + 2 * HOUR)
-    assert len(world.vehicles) <= world.plan.schedules["1"].line.timetable.vehicles < before
+    assert len(world.vehicles) <= world.plan.schedules["1:large"].line.timetable.vehicles < before
 
 
 def test_everyone_gets_off_at_the_end_of_the_line():
@@ -155,7 +155,7 @@ def test_everyone_gets_off_at_the_end_of_the_line():
             assert all(not vehicle.on_board for vehicle in resting)
     assert seen and world.film.rests
     # What the page shows after the last stop has to be empty too.
-    ends = world.plan.schedules["1"].out.stops[-1]
+    ends = world.plan.schedules["1:large"].out.stops[-1]
     assert all(hop["staying_on"] == 0 for hop in world.film.hops if hop["to"] == ends)
     assert any(hop["on_board"] for hop in world.film.hops)
 
@@ -214,8 +214,7 @@ def test_people_going_round_a_loop_only_pay_once():
 
 
 def test_the_number_of_buses_follows_the_timetable():
-    periods = [Period(360, 600, buses=3), Period(600, 960, buses=1), Period(960, 1320, buses=4)]
-    town, network = town_with_buses(periods=periods)
+    town, network = town_with_buses(shifts=[Shift("large", 360, 600, count=3), Shift("large", 600, 960, count=1), Shift("large", 960, 1320, count=4)])
     world = world_for(town, network)
     counts = []
     for hour in (9, 13, 19, 23.5):
@@ -270,7 +269,7 @@ def test_buses_already_out_finish_before_the_change():
     world = world_for(town, network)
     old = set(world.vehicles)
     changed = copy.deepcopy(network)
-    changed.routes[0].vehicle = "small"
+    changed.routes[0].shifts[0].vehicle = "small"
     world.change_plan(plan_for(town, changed))
     assert set(world.vehicles) >= {v.id for v in world.vehicles.values() if v.id in old}
     world.advance(world.clock + 16 * MINUTE)
@@ -303,12 +302,13 @@ def test_random_changes_never_break_it():
         world.advance(world.clock + rng.uniform(30, 2 * HOUR))
         network = copy.deepcopy(network)
         if rng.random() < 0.4 or not network.routes:
-            network.routes.append(Route(f"n{i}", "n", COLORS[0], stops=rng.sample([s.id for s in stops], 4), every=rng.randint(2, 40),
-                                        shape=rng.choice([LOOP, "there_and_back"]), vehicle=rng.choice(["small", "large"])))
+            network.routes.append(Route(f"n{i}", "n", COLORS[0], stops=rng.sample([s.id for s in stops], 4), shape=rng.choice([LOOP, "there_and_back"]),
+                                        shifts=[Shift(rng.choice(["small", "large"]), 360, rng.randint(400, 1500), every=rng.randint(2, 40))
+                                                for _ in range(rng.randint(1, 3))]))
         elif rng.random() < 0.5:
             network.routes.remove(rng.choice(network.routes))
         else:
-            rng.choice(network.routes).every = rng.randint(1, 60)
+            rng.choice(rng.choice(network.routes).shifts).every = rng.randint(1, 60)
         world.change_plan(plan_for(town, tidy(network)))
         for vehicle in world.vehicles.values():
             assert len(vehicle.on_board) <= vehicle.trip.line.vehicle.capacity
@@ -354,3 +354,30 @@ def test_the_world_on_the_page(tmp_path):
     page.delete("/api/locations/test/networks/test")
     assert not list((tmp_path / "worlds" / "test").glob("*")) and page.get(address).status_code == 404
     assert describe_world(world_for(town, network))["hops"] == []
+
+
+# ---------------------------------------------------------------- several types of bus on one route
+
+def test_two_types_of_bus_share_a_route():
+    shifts = [Shift("large", 360, 1380, count=2), Shift("small", 420, 570, count=2)]
+    town, network = town_with_buses(shifts=shifts)
+    busy(town)
+    world = world_for(town, network)
+    world.film = Film()
+    world.advance(8.5 * HOUR)
+    assert {v.trip.line.vehicle.id for v in world.vehicles.values()} == {"large", "small"}
+    assert {hop["route"] for hop in world.film.hops} == {"1"}           # the page only sees one route
+    assert all(hop["on_board"] <= hop["capacity"] for hop in world.film.hops)
+    assert {hop["kind"] for hop in world.film.hops if hop["on_board"]} == {"55-seat bus", "20-seat bus"}
+    assert all(wants == "1" for wanted in world.wanted.values() for wants in wanted)
+    world.advance(12 * HOUR)
+    assert {v.trip.line.vehicle.id for v in world.vehicles.values()} == {"large"}      # the shuttles have gone home
+
+
+def test_extra_buses_agree_with_the_forecast():
+    town, network = town_with_buses(shifts=[Shift("large", 360, 1380, every=20), Shift("small", 420, 1200, every=20)])
+    plan = plan_for(town, network)
+    expected = count_passengers(plan.forecast.demand, network, plan.forecast.lines, town, plan.rules)
+    days = [day for day in days_of(World(plan, seed=2), 13)[1:] if day.kind == "Weekday"]
+    assert sum(day.journeys for day in days) / len(days) == pytest.approx(expected.riders, rel=0.06)
+    assert sum(day.cost for day in days) / len(days) == pytest.approx(sum(use.cost for use in expected.lines), rel=0.02)

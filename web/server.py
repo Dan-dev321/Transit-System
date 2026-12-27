@@ -14,11 +14,11 @@ from transit.coming_and_going import MOST_PERCENT, Settings
 from transit.day_types import WEEKDAY
 from transit.demand import count_people, work_out_demand
 from transit.demand_report import describe_zone, summarise
-from transit.lines import Pathfinders, trace
+from transit.lines import Pathfinders, trace_network
 from transit.live_plan import DAY, LivePlan
 from transit.location import FORMAT
 from transit.modes import MODES
-from transit.network import Network, find_mistakes, move_stop, stop_at, tidy
+from transit.network import Network, find_mistakes, match_partners, move_stop, stop_at, tidy
 from transit.network_report import describe_network
 from transit.passengers import count_passengers
 from transit.passengers_report import describe_passengers
@@ -27,7 +27,7 @@ from web.worlds import Worlds
 
 # Must match VERSION in static/js/api.js. If an old copy of this server is still running
 # after an update, the page notices the difference and says so.
-VERSION = 14
+VERSION = 15
 
 MOST_SECONDS = DAY       # the furthest the live world can move in one request
 
@@ -172,7 +172,8 @@ def create_app(locations_folder=storage.LOCATIONS_FOLDER) -> Flask:
         return _make_pathfinders(location_id, locations_folder, last_changed(location_id))
 
     def save_and_describe(location_id, network_id, network):
-        network = tidy(network)
+        before = storage.load_network(location_id, network_id, locations_folder)
+        network = tidy(match_partners(network, before))
         network.settings = rulebook.without_defaults(network.settings)
         description = describe_network(network, pathfinders(location_id), current_rules(location_id, network))
         storage.save_network(location_id, network_id, network, locations_folder)
@@ -216,7 +217,7 @@ def create_app(locations_folder=storage.LOCATIONS_FOLDER) -> Flask:
         network = storage.load_network(location_id, network_id, locations_folder)
         finders, demand = pathfinders(location_id), current_demand(location_id)
         rules = current_rules(location_id, network)
-        lines = [trace(route, network, finders, rules) for route in network.routes]
+        lines = trace_network(network, finders, rules)
         result = count_passengers(demand, network, lines, finders.location, rules)
         return jsonify(network={"stops": network.stops},
                        **describe_passengers(result, demand, network, lines, finders, rules))
@@ -226,7 +227,7 @@ def create_app(locations_folder=storage.LOCATIONS_FOLDER) -> Flask:
     def make_live_plan(location_id, network_id):
         network = storage.load_network(location_id, network_id, locations_folder)
         finders, rules = pathfinders(location_id), current_rules(location_id, network)
-        lines = [trace(route, network, finders, rules) for route in network.routes]
+        lines = trace_network(network, finders, rules)
         return LivePlan(network, lines, current_demand(location_id), finders, rules,
                         storage.load_calendar(location_id, locations_folder))
 

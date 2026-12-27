@@ -59,6 +59,10 @@ class Vehicle:
     hop: dict | None = None     # its latest movement, as sent to the page
 
     @property
+    def line(self) -> str:
+        return self.trip.line.id
+
+    @property
     def route(self) -> str:
         return self.trip.line.route.id
 
@@ -122,8 +126,8 @@ class World:
         self.queues: dict[str, list[Passenger]] = {}    # stop -> people, in order of arrival
         self.wanted: dict[str, Counter] = {}            # stop -> how many want each set of routes
         self.vehicles: dict[int, Vehicle] = {}
-        self.resting: dict[str, list[Vehicle]] = {}     # route -> vehicles ready to go again
-        self.overdue: dict[str, float] = {}             # route -> a departure with no vehicle yet
+        self.resting: dict[str, list[Vehicle]] = {}     # line -> vehicles ready to go again
+        self.overdue: dict[str, float] = {}             # line -> a departure with no vehicle yet
         self.most_out: dict[str, int] = {}              # vehicle type -> most in use at once today
         self.film = Film()
         self.shapes: list[tuple] = []                   # every stretch of road driven along so far
@@ -205,15 +209,15 @@ class World:
             self._plan_departure(schedule, self.clock)
 
     def _fits(self, vehicle: Vehicle) -> bool:
-        """Whether a vehicle that has finished could be used for its route as it is now."""
-        schedule = self.plan.schedules.get(vehicle.route)
+        """Whether a vehicle that has finished could be used for its line as it is now."""
+        schedule = self.plan.schedules.get(vehicle.line)
         return bool(schedule) and (schedule.line.vehicle == vehicle.trip.line.vehicle
                                    and schedule.out.stops[0] == vehicle.trip.stops[-1])
 
     def _could_serve(self, vehicle: Vehicle) -> bool:
-        """Whether a vehicle on the road can go on being used for its route as it is now."""
-        schedule = self.plan.schedules[vehicle.route]
-        return schedule.line.vehicle == vehicle.trip.line.vehicle and schedule.out.stops[0] == vehicle.plan.schedules[vehicle.route].out.stops[0]
+        """Whether a vehicle on the road can go on being used for its line as it is now."""
+        schedule = self.plan.schedules[vehicle.line]
+        return schedule.line.vehicle == vehicle.trip.line.vehicle and schedule.out.stops[0] == vehicle.plan.schedules[vehicle.line].out.stops[0]
 
     # ------------------------------------------------ vehicles
 
@@ -226,12 +230,12 @@ class World:
         if plan is not self.plan:
             return                              # the network was changed since
         self._plan_departure(schedule, time)
-        route = schedule.line.route.id
-        if route in self.overdue:
+        line = schedule.line.id
+        if line in self.overdue:
             self.today.cancelled += 1           # the one before still hasn't left
-        self.overdue[route] = time
-        resting = self.resting.get(route)
-        in_use = [vehicle for vehicle in self.vehicles.values() if vehicle.route == route and self._could_serve(vehicle)]
+        self.overdue[line] = time
+        resting = self.resting.get(line)
+        in_use = [vehicle for vehicle in self.vehicles.values() if vehicle.line == line and self._could_serve(vehicle)]
         if resting:
             self._start_round(resting.pop(0))
         elif len(in_use) < schedule.vehicles_for_next(time - 1):
@@ -250,12 +254,12 @@ class World:
         return vehicle
 
     def _start_round(self, vehicle: Vehicle) -> None:
-        schedule = self.plan.schedules[vehicle.route]
+        schedule = self.plan.schedules[vehicle.line]
         if vehicle.plan is not self.plan:
             self._everyone_off(vehicle)         # the route may go somewhere else now
         vehicle.plan = self.plan
         vehicle.paid_until = self.clock
-        self._start_trip(vehicle, schedule.out, self.overdue.pop(vehicle.route))
+        self._start_trip(vehicle, schedule.out, self.overdue.pop(vehicle.line))
 
     def _start_trip(self, vehicle: Vehicle, trip: Trip, begins: float) -> None:
         vehicle.trip, vehicle.begins, vehicle.call, vehicle.got_off = trip, begins, 0, 0
@@ -303,7 +307,7 @@ class World:
         self._add(max(planned, self.clock + stopping), self._pull_away, vehicle)
 
     def _end_trip(self, vehicle: Vehicle) -> None:
-        schedule = vehicle.plan.schedules[vehicle.route]
+        schedule = vehicle.plan.schedules[vehicle.line]
         if not vehicle.trip.going_back and schedule.back:
             departed = vehicle.begins - schedule.out.sets_off
             self._start_trip(vehicle, schedule.back, max(departed + schedule.back.sets_off, self.clock + SHORTEST_TURN))
@@ -318,16 +322,16 @@ class World:
         self._pay_driver(vehicle)
         if not self._fits(vehicle):
             self._leave(vehicle)
-        elif vehicle.route in self.overdue:
+        elif vehicle.line in self.overdue:
             self._start_round(vehicle)
         else:
             self._rest(vehicle)
 
     def _rest(self, vehicle: Vehicle) -> None:
         """Wait for a later departure, or go home if there are enough vehicles without this one."""
-        schedule, resting = self.plan.schedules[vehicle.route], self.resting.setdefault(vehicle.route, [])
+        schedule, resting = self.plan.schedules[vehicle.line], self.resting.setdefault(vehicle.line, [])
         upcoming = schedule.next_departure(self.clock)
-        in_use = sum(1 for other in self.vehicles.values() if other.route == vehicle.route and self._could_serve(other))
+        in_use = sum(1 for other in self.vehicles.values() if other.line == vehicle.line and self._could_serve(other))
         if upcoming is None or upcoming - self.clock > LONGEST_REST or in_use > schedule.vehicles_for_next(self.clock):
             self._leave(vehicle)
             return

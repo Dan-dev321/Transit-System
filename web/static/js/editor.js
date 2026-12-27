@@ -8,7 +8,7 @@ import {
 } from "./plan.js";
 import * as results from "./results.js";
 import { isEditing, isOpen, onScreenChange, update } from "./screen.js";
-import { timetable } from "./timetable.js";
+import { describeShift, timetable } from "./timetable.js";
 import { badge, binButton, byId, clock, count, euros, inputBox, redraw, roughly, showStatus, smallButton, textSpan } from "./ui.js";
 
 const COLORS = ["#c2321f", "#1f6fb5", "#2c8a3d", "#8a3fa0", "#c96a00", "#0d8a8a", "#b0286f", "#6b5a2e"];
@@ -73,10 +73,11 @@ function drawChoice() {
 
 function drawRoute(route) {
   setUnlessTyping("route-name", route.name);
-  setUnlessTyping("every", route.every);
-  setUnlessTyping("buses", lineOf(editing).vehicles || "");
+  const line = lineOf(editing), [shift] = route.shifts, isMixed = route.shifts.length > 1;
+  setUnlessTyping("every", shift.every ?? line.shifts[0]?.every ?? "");
+  setUnlessTyping("buses", shift.count ?? (line.vehicles || ""));
   byId("route-vehicle").replaceChildren(...network().garage.map(({ id, name }) =>
-    Object.assign(document.createElement("option"), { value: id, textContent: name, selected: id === route.vehicle })));
+    Object.assign(document.createElement("option"), { value: id, textContent: name, selected: id === shift.vehicle })));
   byId("route-colors").replaceChildren(...COLORS.map((color, i) => {
     const button = smallButton("", () => changeRoute((r) => { r.color = color; }));
     button.style.background = color;
@@ -89,14 +90,49 @@ function drawRoute(route) {
   }
   byId("show-stops").textContent = count(route.stops.length, "stop");
   byId("show-stops").setAttribute("aria-pressed", showing === "stops");
-  byId("show-timetable").textContent = route.periods.length ? count(route.periods.length, "period") : `${clock(route.first)} to ${clock(route.last)}`;
+  byId("show-timetable").textContent = isMixed ? line.shifts.map(describeShift).join(", ") || count(route.shifts.length, "row") : `${clock(shift.start)} to ${clock(shift.end)}`;
   byId("show-timetable").setAttribute("aria-pressed", showing === "timetable");
-  for (const field of document.querySelectorAll(".same-all-day")) field.hidden = route.periods.length > 0;
+  for (const field of document.querySelectorAll(".one-kind")) field.hidden = isMixed;
+  drawPartner(route);
   byId("edit-hint").textContent = route.stops.length === 0 ? "Click the map to place the first stop."
     : route.stops.length === 1 ? "Click where the next stop should be. The route will follow the roads."
     : insertAfter !== null ? `The next stop you click will go after ${stopCalled(route.stops[insertAfter]).name}.`
-    : "Click the map to add a stop, or drag the route to send it another way.";
+    : `Click the map to add a stop, or drag the route to send it another way.${route.partner ? ` ${routeCalled(route.partner).name} will follow.` : ""}`;
   drawEffect();
+}
+
+// A loop can have a partner that goes the other way round. The server keeps their stops the same.
+function drawPartner(route) {
+  byId("reverse-field").hidden = route.shape !== "loop" || route.stops.length < 3;
+  if (!route.partner) return byId("reverse").replaceChildren(smallButton("Add a reverse loop", addPartner));
+  const partner = routeCalled(route.partner);
+  const separate = smallButton("Unlink", () => changeRoute((copy) => { copy.partner = null; }));
+  separate.className = "link";
+  separate.title = "Let each of them have its own stops";
+  byId("reverse").replaceChildren(badge(partner, () => edit(partner.id)), separate);
+}
+
+function addPartner() {
+  run(async () => {
+    const id = newRouteId(), from = editing;
+    await change((copy) => {
+      const route = routeCalled(from, copy);
+      route.partner = id;
+      copy.routes.splice(copy.routes.indexOf(route) + 1, 0, {
+        ...structuredClone(route), id, name: `${route.name} reverse`.slice(0, 30), color: leastUsedColor(), partner: from,
+        stops: [route.stops[0], ...route.stops.slice(1).reverse()],
+        detours: route.detours.map(({ start, end, points }) => ({ start: end, end: start, points: [...points].reverse() })).reverse(),
+      });
+    });
+    showStatus(`Added ${routeCalled(id).name}. Its stops stay the same as this route's. Its buses and times are its own.`);
+  });
+}
+
+const newRouteId = () => `r${Math.max(0, ...network().routes.map((route) => Number(route.id.slice(1)) || 0)) + 1}`;
+
+function leastUsedColor() {
+  const uses = (color) => network().routes.filter((route) => route.color === color).length;
+  return COLORS.reduce((best, next) => (uses(next) < uses(best) ? next : best));
 }
 
 // What has changed since this route was opened.
@@ -115,7 +151,10 @@ function drawEffect() {
 
 // Leave a box alone while somebody is typing in it.
 function setUnlessTyping(id, value) {
-  if (document.activeElement !== byId(id)) byId(id).value = value;
+  const box = byId(id);
+  if (document.activeElement === box && box.value !== box.dataset.saved) return;
+  box.value = value;
+  box.dataset.saved = box.value;
 }
 
 // ---------------------------------------------------------------- the card: one stop, or all of them
@@ -215,15 +254,13 @@ for (const [button, about] of [["show-stops", "stops"], ["show-timetable", "time
 
 byId("new-route").addEventListener("click", () => run(async () => {
   const { routes, garage } = network();
-  const id = `r${Math.max(0, ...routes.map((route) => Number(route.id.slice(1)) || 0)) + 1}`;
+  const id = newRouteId();
   const names = new Set(routes.map(({ name }) => name));
   let name = 1;
   while (names.has(String(name))) name += 1;
-  const uses = (color) => routes.filter((route) => route.color === color).length;
-  const color = COLORS.reduce((best, next) => (uses(next) < uses(best) ? next : best));
   await change((copy) => copy.routes.push({
-    id, name: String(name), color, vehicle: garage[0].id, shape: "there_and_back",
-    stops: [], detours: [], periods: [], first: 360, last: 1380, every: 15,
+    id, name: String(name), color: leastUsedColor(), shape: "there_and_back", stops: [], detours: [], partner: null,
+    shifts: [{ vehicle: garage[0].id, start: 360, end: 1380, count: null, every: 15 }],
   }));
   edit(id);
 }));
@@ -240,26 +277,19 @@ byId("route-name").addEventListener("change", ({ target }) => {
 });
 byId("route-vehicle").addEventListener("change", ({ target }) => {
   const { value } = target;
-  changeRoute((route) => { route.vehicle = value; });
+  changeRoute((route) => { route.shifts[0].vehicle = value; });
 });
 for (const button of document.querySelectorAll("#route-shape button")) {
   button.addEventListener("click", () => changeRoute((route) => { route.shape = button.value; }));
 }
-byId("buses").addEventListener("change", ({ target }) => {
-  const { round_trip_min: minutes } = lineOf(editing);
-  const wanted = Math.round(Number(target.value));
-  if (!minutes || !(wanted >= 1)) {
-    target.value = lineOf(editing).vehicles || "";
-    return;
-  }
-  // The same sum as in transit/lines.py: share the buses out evenly round the route.
-  changeRoute((route) => { route.every = Math.min(240, Math.max(1, Math.ceil(minutes / wanted))); });
-});
-byId("every").addEventListener("change", ({ target }) => {
-  const every = Math.min(240, Math.max(1, Math.round(Number(target.value)) || 15));
-  target.value = every;
-  changeRoute((route) => { route.every = every; });
-});
+// Either can be set, and the server works out the other.
+for (const [box, one, other] of [["buses", "count", "every"], ["every", "every", "count"]]) {
+  byId(box).addEventListener("change", ({ target }) => {
+    const wanted = Math.min(240, Math.max(1, Math.round(Number(target.value)) || 1));
+    target.value = wanted;
+    changeRoute((route) => Object.assign(route.shifts[0], { [one]: wanted, [other]: null }));
+  });
+}
 
 // ---------------------------------------------------------------- the map
 

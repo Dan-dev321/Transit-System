@@ -1,126 +1,120 @@
-// The timetable card in Edit mode: a number of buses for each part of the day.
+// The Buses and times card in Edit mode: which vehicles a route uses, and when.
 //
-// Each period is set either by how many buses it uses or by how often they run. The server
-// works out the other one (transit/lines.py).
+// A route has a list of shifts. Each is some vehicles of one type, set either by how many there
+// are or by how often they run. The server works out the other one (transit/lines.py).
 
-import { lineOf } from "./plan.js";
-import { binButton, clock, count, inputBox, minutesOf, smallButton } from "./ui.js";
+import { lineOf, network, vehicleCalled } from "./plan.js";
+import { binButton, clock, count, inputBox, minutesOf, smallButton, textSpan } from "./ui.js";
 
 const DAY = 24 * 60;
 
 // The contents of the card. `change(edit)` changes a copy of the route and saves it.
 export function timetable(route, change) {
   const line = lineOf(route.id);
-  if (!route.periods.length) {
-    return [
-      firstAndLast(route, change),
-      note(`Every ${route.every} minutes${line.vehicles ? `, using ${count(line.vehicles, "vehicle")}` : ""}.`),
-      smallButton("Change it through the day", () => change((copy) => {
-        copy.periods = [{ start: route.first, end: route.last, buses: line.vehicles || 1, every: null }];
-      })),
-    ];
-  }
-  const table = document.createElement("table");
-  table.className = "periods";
-  const head = table.createTHead().insertRow();
-  for (const text of ["From", "To", "Buses", "Every", ""]) head.append(Object.assign(document.createElement("th"), { textContent: text }));
-  const body = table.createTBody();
-  route.periods.forEach((period, i) => body.append(row(period, line.spells[i], i, change)));
+  const worked = (i) => line.shifts.find(({ shift }) => shift === i);     // missing until there are two stops
   return [
-    note("Set how many buses run, or how many minutes apart. The other is worked out for you."),
-    picture(route, line), table,
-    buttons(route, change),
-    note(`${count(line.departures, "departure")} a day. A round trip takes ${Math.round(line.round_trip_min)} minutes with breaks.`),
+    note("Set how many run, or how many minutes apart. The other is worked out for you."),
+    picture(route, worked),
+    ...route.shifts.map((shift, i) => row(route, shift, worked(i), i, change)),
+    smallButton("Add more buses", () => change(addShift)),
+    note(line.departures ? `${count(line.departures, "departure")} a day, using up to ${count(line.vehicles, "vehicle")}. ${
+      line.kinds.map((kind) => `A round trip by ${vehicleCalled(kind.vehicle).name} takes ${Math.round(kind.round_trip_min)} minutes with breaks.`).join(" ")}` : ""),
   ];
-}
-
-function firstAndLast(route, change) {
-  const row = document.createElement("div");
-  row.className = "row";
-  for (const [name, text] of [["first", "First departure"], ["last", "Last departure"]]) {
-    const input = inputBox({ id: name, type: "time", value: clock(route[name]) }, (typed, target) => {
-      if (!typed) target.value = target.dataset.saved;
-      else change((copy) => {
-        copy[name] = minutesOf(typed);
-        copy.last = copy.last % DAY + (copy.last % DAY < copy.first ? DAY : 0);       // it may leave after midnight
-      });
-    });
-    const box = document.createElement("div");
-    box.append(Object.assign(document.createElement("label"), { htmlFor: name, textContent: text }), input);
-    row.append(box);
-  }
-  return row;
 }
 
 const note = (text) => Object.assign(document.createElement("p"), { className: "hint", textContent: text });
 
-function row(period, spell, i, change) {
-  const element = document.createElement("tr");
-  const box = (name, options, isWorkedOut, save) => {
-    const input = inputBox({ id: `period-${i}-${name}`, ...options }, (text, target) => {
+// "3 × 55-seat bus"
+export const describeShift = ({ vehicle, vehicles }) => `${vehicles} × ${vehicleCalled(vehicle).name}`;
+
+function row(route, shift, worked, i, change) {
+  const box = document.createElement("div");
+  box.className = "shift";
+  const edit = (values) => change((copy) => Object.assign(copy.shifts[i], values));
+
+  const choice = document.createElement("select");
+  choice.id = `shift-${i}-vehicle`;
+  choice.setAttribute("aria-label", `Vehicle ${i + 1}`);
+  choice.append(...network().garage.map(({ id, name }) =>
+    Object.assign(document.createElement("option"), { value: id, textContent: name, selected: id === shift.vehicle })));
+  choice.addEventListener("change", () => edit({ vehicle: choice.value }));
+  const top = document.createElement("div");
+  top.className = "row";
+  top.append(choice, Object.assign(smallButton("Split", () => change((copy) => split(copy.shifts, i))), {
+    className: "link", title: "Divide these hours in two, to use a different number in each" }));
+  if (route.shifts.length > 1) top.append(binButton(`Remove these ${vehicleCalled(shift.vehicle).name} times`, () => change((copy) => { copy.shifts.splice(i, 1); })));
+
+  const fields = document.createElement("div");
+  fields.className = "fields";
+  const field = (name, label, options, isWorkedOut, save) => {
+    const input = inputBox({ id: `shift-${i}-${name}`, ...options }, (text, target) => {
       if (text === "") target.value = target.dataset.saved;
       else save(text);
     });
-    input.setAttribute("aria-label", `${{ start: "From", end: "To", buses: "Buses", every: "Minutes between buses" }[name]}, period ${i + 1}`);
     input.classList.toggle("worked-out", isWorkedOut);
-    element.insertCell().append(input);
+    const cell = document.createElement("div");
+    cell.append(Object.assign(document.createElement("label"), { htmlFor: input.id, textContent: label }), input);
+    fields.append(cell);
   };
-  box("start", { type: "time", value: clock(period.start) }, false, (text) => change((route) => moveStart(route.periods, i, minutesOf(text))));
-  box("end", { type: "time", value: clock(period.end) }, false, (text) => change((route) => moveEnd(route.periods, i, minutesOf(text))));
   const whole = (text) => Math.min(240, Math.max(1, Math.round(Number(text)) || 1));
   const number = { type: "number", min: 1, max: 240 };
-  box("buses", { ...number, value: period.buses ?? spell?.vehicles ?? "" }, period.buses === null,
-    (text) => change((route) => Object.assign(route.periods[i], { buses: whole(text), every: null })));
-  box("every", { ...number, value: period.every ?? spell?.every ?? "" }, period.every === null,
-    (text) => change((route) => Object.assign(route.periods[i], { every: whole(text), buses: null })));
-  const remove = binButton(`Remove period ${i + 1}`, () => change((route) => { route.periods.splice(i, 1); }));
-  element.insertCell().append(remove);
-  return element;
+  field("count", "How many", { ...number, value: shift.count ?? worked?.vehicles ?? "" }, shift.count === null, (text) => edit({ count: whole(text), every: null }));
+  field("every", "Every (min)", { ...number, value: shift.every ?? worked?.every ?? "" }, shift.every === null, (text) => edit({ every: whole(text), count: null }));
+  field("start", "First leaves", { type: "time", value: clock(shift.start) }, false, (text) => change((copy) => moveStart(copy.shifts, i, minutesOf(text))));
+  field("end", "Last leaves", { type: "time", value: clock(shift.end) }, false, (text) => change((copy) => moveEnd(copy.shifts, i, minutesOf(text))));
+  box.append(top, fields);
+  if (worked && worked.first !== shift.start) box.append(note(`The first leaves at ${clock(worked.first)}, to fill the gaps between the others.`));
+  return box;
 }
 
-// Periods that touch keep touching when the time between them is moved.
-function moveStart(periods, i, start) {
-  const before = periods[i - 1];
-  if (before && (before.end === periods[i].start || before.end > start) && start > before.start) before.end = start;
-  periods[i].start = start;
-  if (periods[i].end <= start) periods[i].end += DAY;
+// Extra vehicles for the morning rush, of a type the route doesn't use yet if there is one.
+function addShift(route) {
+  const used = new Set(route.shifts.map(({ vehicle }) => vehicle));
+  const { garage } = network(), small = garage.filter(({ id }) => !used.has(id)).sort((a, b) => a.seats - b.seats)[0];
+  route.shifts.push({ vehicle: small?.id ?? route.shifts[0].vehicle, start: 7 * 60, end: 9 * 60 + 30, count: 2, every: null });
 }
 
-function moveEnd(periods, i, end) {
-  const after = periods[i + 1];
-  const wanted = end <= periods[i].start ? end + DAY : end;           // the next morning
-  if (after && (after.start === periods[i].end || after.start < wanted) && wanted < after.end) after.start = wanted;
-  periods[i].end = wanted;
+function split(shifts, i) {
+  const shift = shifts[i], middle = Math.round((shift.start + shift.end) / 60) * 30;
+  if (middle <= shift.start || middle >= shift.end) return;
+  shifts.splice(i + 1, 0, { ...shift, start: middle });
+  shift.end = middle;
 }
 
-function buttons(route, change) {
-  const row = document.createElement("div");
-  row.className = "row";
-  row.append(smallButton("Add a period", () => change((copy) => {
-    const last = copy.periods.at(-1);
-    if (last.end < DAY - 60) {
-      copy.periods.push({ start: last.end, end: Math.max(last.end + 60, route.last), buses: last.buses, every: last.every });
-    } else {                            // no room after it, so split it in two
-      const middle = Math.round((last.start + Math.min(last.end, DAY)) / 120) * 60;
-      copy.periods.push({ ...last, start: middle });
-      last.end = middle;
-    }
-  })), smallButton("Same all day", () => change((copy) => { copy.periods = []; })));
-  return row;
+// Two shifts of the same type that touch keep touching when the time between them is moved.
+function moveStart(shifts, i, start) {
+  const shift = shifts[i];
+  const before = shifts.find((other) => other !== shift && other.vehicle === shift.vehicle && other.end === shift.start);
+  if (before && start > before.start) before.end = start;
+  shift.start = start;
+  if (shift.end < start) shift.end += DAY;
+  if (shift.end - start >= DAY) shift.end -= DAY;
 }
 
-// The day from left to right, with taller blocks where more buses run.
-function picture(route, line) {
-  const strip = document.createElement("div");
-  strip.className = "day-strip";
-  strip.setAttribute("aria-hidden", "true");
-  const most = Math.max(1, ...line.spells.map(({ vehicles }) => vehicles));
-  const length = Math.max(DAY, line.spells.at(-1)?.end ?? 0);
-  for (const { start: from, end, vehicles } of line.spells) {
-    const block = document.createElement("i");
-    block.style.cssText = `left: ${100 * from / length}%; width: ${100 * (end - from) / length}%; height: ${100 * vehicles / most}%; background: ${route.color}`;
-    block.textContent = vehicles;
-    strip.append(block);
-  }
-  return strip;
+function moveEnd(shifts, i, end) {
+  const shift = shifts[i], wanted = end < shift.start ? end + DAY : end;           // the next morning
+  const after = shifts.find((other) => other !== shift && other.vehicle === shift.vehicle && other.start === shift.end);
+  if (after && wanted < after.end && wanted < DAY) after.start = wanted;
+  shift.end = wanted;
+}
+
+// The day from left to right, with a bar for each shift.
+function picture(route, worked) {
+  const chart = document.createElement("div");
+  chart.className = "day-chart";
+  chart.setAttribute("aria-hidden", "true");
+  const length = Math.max(DAY, ...route.shifts.map(({ end }) => end));
+  route.shifts.forEach((shift, i) => {
+    const line = document.createElement("div"), bar = document.createElement("i");
+    bar.style.cssText = `left: ${100 * shift.start / length}%; width: ${100 * (shift.end - shift.start) / length}%; background: ${route.color}`;
+    line.append(bar);
+    const text = textSpan(worked(i) ? describeShift(worked(i)) : vehicleCalled(shift.vehicle).name);
+    // Beside the bar if there is no room on it.
+    const isShort = (shift.end - shift.start) / length < 0.45;
+    text.style.cssText = isShort ? `left: calc(${100 * shift.end / length}% + 6px)` : `left: calc(${100 * shift.start / length}% + 8px); color: white`;
+    if (isShort && shift.end / length > 0.6) text.style.cssText = `right: calc(${100 - 100 * shift.start / length}% + 6px)`;
+    line.append(text);
+    chart.append(line);
+  });
+  return chart;
 }

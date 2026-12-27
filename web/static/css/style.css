@@ -324,22 +324,29 @@ button.badge[aria-pressed="true"] { box-shadow: 0 0 0 1.5px white, 0 0 0 3.5px v
 .group .switch button { padding-inline: 4px; }
 
 /* ---------- a route's timetable ---------- */
-#card.wide { width: 396px; }
+#card.wide { width: 436px; }
 #card.wide label { margin-top: 0; }
 #card h3 { margin: 12px 0 2px; }
 #card .with-badges { display: flex; flex-wrap: wrap; align-items: center; gap: 5px; }
 #card .with-badges .badge { min-width: 0; padding: 2px 6px 0; font-size: 13px; }
-.periods { width: 100%; border-collapse: collapse; margin-top: 8px; }
-.periods th { font-size: 14px; font-weight: 600; text-align: left; }
-.periods td, .periods th { padding: 3px 5px 3px 0; }
-.periods input { padding: 7px 4px 5px 7px !important; }
-.periods td:nth-child(-n+2) { width: 29%; }
-.periods input.worked-out { color: var(--ink-soft); font-style: italic; }
-.periods input[type="number"] { appearance: textfield; }
-.periods input[type="number"]::-webkit-inner-spin-button { display: none; }
-.periods .bin { width: 30px; }
-.day-strip { position: relative; height: 46px; margin-top: 10px; background: var(--field); border-radius: 4px; overflow: hidden; }
-.day-strip i { position: absolute; bottom: 0; display: flex; align-items: center; justify-content: center; min-height: 14px; font: 700 13px/1 "Overpass", sans-serif; color: white; border-right: 1.5px solid white; }
+.shift { margin-top: 10px; padding: 10px; background: var(--field); border-radius: 6px; }
+.shift .row { align-items: center; margin: 0 !important; flex-wrap: nowrap !important; }
+.shift select, .shift input { background: white !important; }
+.shift .link { background: none; }
+.shift .hint { margin-top: 6px; }
+.shift .fields { display: grid; grid-template-columns: 62px 70px minmax(0, 1fr) minmax(0, 1fr); gap: 7px; margin-top: 8px; }
+.shift label { margin: 0 0 2px !important; font-size: 13px; white-space: nowrap; }
+.shift input { padding: 6px 2px 4px 6px !important; }
+.shift input::-webkit-calendar-picker-indicator { margin: 0; padding: 0; }
+#card .runs span:first-child { white-space: nowrap; }
+#card .runs span:last-child { text-align: right; }
+.shift input.worked-out { color: var(--ink-soft); font-style: italic; }
+.day-chart { margin-top: 10px; padding: 3px 0; border-block: 1px solid var(--line); }
+.day-chart div { position: relative; height: 22px; margin: 3px 0; }
+.day-chart i { position: absolute; inset-block: 0; border-radius: 4px; }
+.day-chart span { position: absolute; top: 4px; font-size: 13px; font-weight: 650; line-height: 1.2; white-space: nowrap; }
+#reverse { display: flex; align-items: center; gap: 10px; height: 40px; }
+#show-timetable { max-width: 330px; overflow: hidden; text-overflow: ellipsis; }
 
 /* ---------- events ---------- */
 #event-lists > :first-child, #event-form > :first-child { margin-top: 0; }
