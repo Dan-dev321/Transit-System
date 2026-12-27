@@ -18,7 +18,7 @@ There are three models: small, single-decker and double-decker. The model depend
     map.js          tilts the map and swaps flat buildings for solid ones
     buses-3d.js     puts a model at each bus's place, facing the right way
         │
-    bus-model.js    builds one bus out of boxes and cylinders
+    bus-model.js, train-model.js    build one bus or carriage out of simple shapes
 
 ## The ideas worth understanding
 
@@ -50,9 +50,9 @@ A bus at 350° that should face 10° must turn 20°, not −340°. `atan2(sin d,
 
 A 12-metre bus would be a few pixels long from above the rooftops. So buses are never drawn shorter than 54 pixels, and only have their true size when you are very close.
 
-## Adding a tram or a train
+### 6. Seeing into tunnels
 
-Write another function like `makeBus` in `bus-model.js`, and choose it in `modelFor`. Nothing else in the 3D view needs to know what kind of vehicle it is.
+Trains in a tunnel are drawn after everything else. The depth buffer is cleared first, so nothing counts as being in front of them.
 
 ## If it is slow
 

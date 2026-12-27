@@ -12,6 +12,9 @@ export function roughly(number) {
 }
 
 export const euros = (value, decimals = 0) => `€${value.toLocaleString(undefined, { minimumFractionDigits: decimals, maximumFractionDigits: decimals })}`;
+// Building costs, which are in millions.
+export const millions = (value) => (value >= 1000 ? `€${(value / 1000).toFixed(2)} billion` : `€${value >= 100 ? Math.round(value) : value.toFixed(1)} million`);
+
 // Money that can go either way, with a real minus sign.
 export const balance = (value) => `${value < 0 ? "−" : ""}${euros(Math.abs(value))}`;
 export const km = (metres) => `${(metres / 1000).toFixed(1)} km`;

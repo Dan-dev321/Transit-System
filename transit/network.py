@@ -9,6 +9,7 @@ from dataclasses import dataclass, field, replace
 from transit import settings, vehicles
 from transit.geometry import Point, distance_m
 from transit.location import Location
+from transit.modes import MODES
 from transit.vehicles import VehicleType, usual_garage
 
 SAME_STOP_M = 40            # a new stop this close to another one is the same stop
@@ -16,6 +17,7 @@ SAME_NAME_M = 150           # stops with one name this close are two sides of on
 NAMED_AFTER_M = 100         # a stop takes the name of a landmark this close
 
 THERE_AND_BACK, LOOP = "there_and_back", "loop"
+STREET, OPEN, TUNNEL = "street", "open", "tunnel"
 COLORS = ["#c2321f", "#1f6fb5", "#2c8a3d", "#8a3fa0", "#c96a00", "#0d8a8a", "#b0286f", "#6b5a2e"]
 
 
@@ -25,10 +27,21 @@ class NetworkStop:
     name: str
     lat: float
     lon: float
+    station: bool = False       # trams and trains can stop here
 
     @property
     def point(self) -> Point:
         return self.lat, self.lon
+
+
+@dataclass
+class Track:
+    """Rails between two stations, used in both directions by any number of lines."""
+    id: str
+    start: str                  # stop ids
+    end: str
+    points: list[Point] = field(default_factory=list)       # places it goes through on the way
+    kind: str = "street"        # or OPEN or TUNNEL, see tracks.py
 
 
 @dataclass
@@ -76,6 +89,7 @@ class Network:
     routes: list[Route] = field(default_factory=list)
     garage: list[VehicleType] = field(default_factory=usual_garage)
     settings: dict[str, float] = field(default_factory=dict)    # only those that were changed
+    tracks: list[Track] = field(default_factory=list)
 
     def vehicle(self, vehicle_id: str) -> VehicleType:
         return next(vehicle for vehicle in self.garage if vehicle.id == vehicle_id)
@@ -87,11 +101,14 @@ class Network:
 # ---------------------------------------------------------------- changing a network
 
 def tidy(network: Network) -> Network:
-    """Remove stops that no route uses, and detours between stops that are no longer neighbours."""
-    used = {stop_id for route in network.routes for stop_id in route.stops}
+    """Remove stops that no route uses, detours between stops that are no longer neighbours, and
+    tracks that have lost a station."""
+    stations = {stop.id for stop in network.stops if stop.station}
+    used = stations | {stop_id for route in network.routes for stop_id in route.stops}
     routes = [replace(route, detours=[d for d in route.detours if d.points and (d.start, d.end) in route.pairs()])
               for route in network.routes]
-    return replace(network, stops=[stop for stop in network.stops if stop.id in used], routes=routes)
+    tracks = [track for track in network.tracks if {track.start, track.end} <= stations and track.start != track.end]
+    return replace(network, stops=[stop for stop in network.stops if stop.id in used], routes=routes, tracks=tracks)
 
 
 def other_way_round(route: Route) -> tuple[list[str], list[Detour]]:
@@ -151,6 +168,16 @@ def stop_at(network: Network, location: Location, point: Point, on_road: Point) 
                        round(position[0], 6), round(position[1], 6))
 
 
+def station_at(network: Network, location: Location, point: Point) -> NetworkStop:
+    """The station to add at a point. A stop that is already there becomes one, so people can change."""
+    nearby = nearest_stop(network.stops, point)
+    if nearby:
+        return replace(nearby, station=True)
+    return NetworkStop(_new_id(stop.id for stop in network.stops),
+                       _unique(_describe(location, point), {stop.name for stop in network.stops}),
+                       round(point[0], 6), round(point[1], 6), station=True)
+
+
 def move_stop(network: Network, stop_id: str, on_road: Point) -> Network:
     """Move a stop for every route. Dropping it onto another stop joins the two."""
     others = [stop for stop in network.stops if stop.id != stop_id]
@@ -169,7 +196,10 @@ def move_stop(network: Network, stop_id: str, on_road: Point) -> Network:
         stops = [s for i, s in enumerate(stops) if i == 0 or s != stops[i - 1]]
         detours = [replace(d, start=swap(d.start), end=swap(d.end)) for d in route.detours]
         routes.append(replace(route, stops=stops, detours=detours))
-    return tidy(replace(network, stops=others, routes=routes))
+    if network.stop(stop_id).station:
+        others = [replace(stop, station=True) if stop.id == target.id else stop for stop in others]
+    tracks = [replace(track, start=swap(track.start), end=swap(track.end)) for track in network.tracks]
+    return tidy(replace(network, stops=others, routes=routes, tracks=tracks))
 
 
 def nearest_stop(stops: list[NetworkStop], point: Point, within_m: float = SAME_STOP_M) -> NetworkStop | None:
@@ -215,6 +245,19 @@ def find_mistakes(network: Network) -> list[str]:
         if not re.fullmatch(r"#[0-9a-fA-F]{6}", route.color):
             mistakes.append(f"{route.name} has an unknown colour.")
         mistakes += _find_shift_mistakes(route, in_garage)
+        runs_on = {MODES[vehicle.mode].runs_on for vehicle in network.garage
+                   if vehicle.mode in MODES and vehicle.id in {shift.vehicle for shift in route.shifts}}
+        if len(runs_on) > 1:
+            mistakes.append(f"{route.name} can't use both buses and vehicles that need tracks.")
+    if len({track.id for track in network.tracks}) != len(network.tracks):
+        mistakes.append("Two tracks have the same id.")
+    for track in network.tracks:
+        if not {track.start, track.end} <= set(ids):
+            mistakes.append("A track doesn't join two stations.")
+        if track.kind not in (STREET, OPEN, TUNNEL):
+            mistakes.append("There is an unknown kind of track.")
+        if any(len(point) != 2 or not (-90 <= point[0] <= 90 and -180 <= point[1] <= 180) for point in track.points):
+            mistakes.append("A track goes off the map.")
     return mistakes
 
 

@@ -7,7 +7,7 @@ Press the gear. Most people only need a few settings, so each page adds to the o
 | Page | What's on it |
 |---|---|
 | Everyday | Ticket price, willingness, how much people go out, and traffic |
-| Advanced | Dropdowns for prices, running costs, visitors and commuters, and visuals |
+| Advanced | Dropdowns for prices, running costs, building costs, visitors and commuters, and visuals |
 | Every setting | A wide panel with everything, and a search box |
 | Garage | The vehicles routes can use: seats, speed, fuel and costs |
 
@@ -53,11 +53,12 @@ The settings marked `fitted=True` were matched to Kilkenny's real buses. If you 
 | `plan.js` | The open network, and every change to it |
 | `watch.js` | Watch mode, and the card for a route |
 | `symbols.js`, `ui.js` | The symbols on buttons, and small pieces that several files use, such as the bars for each hour |
+| `tracks.js` | Laying [tracks](stage-3-tracks.md), in Edit mode |
 | `editor.js`, `timetable.js` | Edit mode, and its card for buses and times |
 | `live.js`, `live-map.js` | The [live world](stage-3-live-world.md): its clock, and drawing what moves |
 | `results.js`, `settings.js`, `garage.js`, `demand.js`, `buildings.js` | One drawer each |
 | `visuals.js` | How much is drawn |
-| `view-3d.js`, `buses-3d.js`, `bus-model.js` | The [3D view](stage-3-3d.md) |
+| `view-3d.js`, `buses-3d.js`, `bus-model.js`, `train-model.js` | The [3D view](stage-3-3d.md) |
 | `events.js`, `events-map.js` | The [Events tab](stage-3-events.md) |
 | `locations.js`, `plan-list.js` | The drawer under the green sign |
 | `network-map.js`, `results-map.js`, `demand-map.js`, `map.js` | Drawing on the map |

@@ -4,10 +4,13 @@
 import * as api from "./api.js";
 import { hideCard, showCard } from "./card.js";
 import {
-  change, lineOf, moveStop, network, onPlanChange, plan, routeCalled, routesAt, run, stopCalled, undo,
+  change, lineOf, modeOf, moveStop, network, onPlanChange, plan, routeCalled, routesAt, run, stopCalled, undo, usesTracks, vehicleCalled,
+  vehiclesFor,
 } from "./plan.js";
 import * as results from "./results.js";
 import { isEditing, isOpen, onScreenChange, update } from "./screen.js";
+import { vehicleOf } from "./garage.js";
+import * as tracks from "./tracks.js";
 import { describeShift, timetable } from "./timetable.js";
 import { badge, binButton, byId, clock, count, euros, inputBox, redraw, roughly, showStatus, smallButton, textSpan } from "./ui.js";
 
@@ -28,6 +31,8 @@ const changeRoute = (edit) => run(() => editing && change((copy) => edit(routeCa
 
 // Choose a route to work on, or none.
 export function edit(id) {
+  tracks.stop();
+  byId("route-kinds").hidden = true;
   editing = id;
   insertAfter = selectedStop = null;
   showing = null;
@@ -57,8 +62,10 @@ function draw() {
   if (!editing || insertAfter >= routeCalled(editing).stops.length) insertAfter = null;
 
   byId("undo").disabled = !plan.canUndo;
-  byId("choose-route").hidden = Boolean(editing);
+  byId("track-editor").hidden = !tracks.isLaying();
+  byId("choose-route").hidden = Boolean(editing) || tracks.isLaying();
   byId("route-editor").hidden = !editing;
+  if (tracks.isLaying()) return tracks.draw();
   if (editing) drawRoute(routeCalled(editing));
   else drawChoice();
   drawCard();
@@ -68,7 +75,7 @@ function drawChoice() {
   const { routes } = network();
   byId("edit-routes").replaceChildren(...routes.map((route) => badge(route, () => edit(route.id))));
   byId("choose-hint").textContent = routes.length ? "Choose a route to change it. Drag any stop to move it."
-    : "Press New route, then click the map to place its stops.";
+    : "Press New route, then click the map to place its stops. For trams and trains, lay some track first.";
 }
 
 function drawRoute(route) {
@@ -76,7 +83,7 @@ function drawRoute(route) {
   const line = lineOf(editing), [shift] = route.shifts, isMixed = route.shifts.length > 1;
   setUnlessTyping("every", shift.every ?? line.shifts[0]?.every ?? "");
   setUnlessTyping("buses", shift.count ?? (line.vehicles || ""));
-  byId("route-vehicle").replaceChildren(...network().garage.map(({ id, name }) =>
+  byId("route-vehicle").replaceChildren(...vehiclesFor(route).map(({ id, name }) =>
     Object.assign(document.createElement("option"), { value: id, textContent: name, selected: id === shift.vehicle })));
   byId("route-colors").replaceChildren(...COLORS.map((color, i) => {
     const button = smallButton("", () => changeRoute((r) => { r.color = color; }));
@@ -93,8 +100,14 @@ function drawRoute(route) {
   byId("show-timetable").textContent = isMixed ? line.shifts.map(describeShift).join(", ") || count(route.shifts.length, "row") : `${clock(shift.start)} to ${clock(shift.end)}`;
   byId("show-timetable").setAttribute("aria-pressed", showing === "timetable");
   for (const field of document.querySelectorAll(".one-kind")) field.hidden = isMixed;
+  const { vehicles } = modeOf(vehicleCalled(shift.vehicle)), words = vehicles[0].toUpperCase() + vehicles.slice(1);
+  document.querySelector("label[for=buses]").textContent = words;
+  byId("times-label").textContent = `${words} and times`;
   drawPartner(route);
-  byId("edit-hint").textContent = route.stops.length === 0 ? "Click the map to place the first stop."
+  if (usesTracks(route)) {
+    byId("edit-hint").textContent = lineOf(editing).problem || (route.stops.length < 2 ? "Click the stations it should stop at, in order."
+      : "Click another station to go on to it. It can run through a station without stopping.");
+  } else byId("edit-hint").textContent = route.stops.length === 0 ? "Click the map to place the first stop."
     : route.stops.length === 1 ? "Click where the next stop should be. The route will follow the roads."
     : insertAfter !== null ? `The next stop you click will go after ${stopCalled(route.stops[insertAfter]).name}.`
     : `Click the map to add a stop, or drag the route to send it another way.${route.partner ? ` ${routeCalled(route.partner).name} will follow.` : ""}`;
@@ -244,6 +257,13 @@ document.addEventListener("keydown", (event) => {
   }
 });
 byId("done").addEventListener("click", () => edit(null));
+byId("lay-tracks").addEventListener("click", () => {
+  selectedStop = null;
+  if (isOpen("locations")) update({ drawer: null });
+  tracks.start();
+  draw();
+});
+byId("tracks-done").addEventListener("click", () => edit(null));
 for (const [button, about] of [["show-stops", "stops"], ["show-timetable", "timetable"]]) byId(button).addEventListener("click", () => {
   showing = showing === about ? null : about;
   selectedStop = null;
@@ -252,18 +272,29 @@ for (const [button, about] of [["show-stops", "stops"], ["show-timetable", "time
   whenSelected();
 });
 
-byId("new-route").addEventListener("click", () => run(async () => {
-  const { routes, garage } = network();
+// With no tracks there is nothing to choose, so go straight to a bus route.
+byId("new-route").addEventListener("click", () => {
+  if (!network().tracks.length) return addRoute("bus");
+  byId("route-kinds").hidden = !byId("route-kinds").hidden;
+});
+for (const button of document.querySelectorAll("#route-kinds button")) button.addEventListener("click", () => addRoute(button.value));
+
+const addRoute = (mode) => run(async () => {
+  const { routes } = network(), vehicle = vehicleOf(mode);
   const id = newRouteId();
   const names = new Set(routes.map(({ name }) => name));
-  let name = 1;
-  while (names.has(String(name))) name += 1;
-  await change((copy) => copy.routes.push({
-    id, name: String(name), color: leastUsedColor(), shape: "there_and_back", stops: [], detours: [], partner: null,
-    shifts: [{ vehicle: garage[0].id, start: 360, end: 1380, count: null, every: 15 }],
-  }));
+  const called = (number) => (mode === "bus" ? String(number) : `${modeOf({ mode }).label} ${number}`);
+  let number = 1;
+  while (names.has(called(number))) number += 1;
+  await change((copy) => {
+    if (!vehicleCalled(vehicle.id, copy)) copy.garage.push(vehicle);        // plans from before there were trains
+    copy.routes.push({
+      id, name: called(number), color: leastUsedColor(), shape: "there_and_back", stops: [], detours: [], partner: null,
+      shifts: [{ vehicle: vehicle.id, start: 360, end: 1380, count: null, every: mode === "bus" ? 15 : 10 }],
+    });
+  });
   edit(id);
-}));
+});
 byId("delete-route").addEventListener("click", () => run(async () => {
   const deleted = editing;
   await change((copy) => { copy.routes = copy.routes.filter(({ id }) => id !== deleted); });
@@ -318,6 +349,9 @@ export function drop(what, point) {
 
 async function addStop(what, point) {
   const { stops } = routeCalled(editing);
+  if (usesTracks(routeCalled(editing)) && !(what?.layer === "network-stops" && stopCalled(what.id).station)) {
+    return showStatus("Trams and trains only stop at stations. To add one, press Done and then Tracks.");
+  }
   // Clicking a stop uses that stop. Anywhere else, the server finds one close by or makes a new one.
   const stop = what?.layer === "network-stops" ? stopCalled(what.id) : await api.findStop(plan.locationId, plan.id, point);
   if (stops.includes(stop.id)) {
@@ -336,6 +370,7 @@ async function addStop(what, point) {
 }
 
 async function dropStop(id, point) {
+  if (!stopCalled(id)) return;              // deleted by a change that was still being saved
   await moveStop(id, point);
   if (!stopCalled(id)) showStatus("The two stops are now one, shared by all their routes.");
 }
@@ -358,11 +393,17 @@ function bend(route, { start, end }, point) {
 // ----------------------------------------------------------------
 
 onPlanChange(() => {
-  if (!plan.answer) editing = selectedStop = before = null;
+  if (!plan.answer) {
+    editing = selectedStop = before = null;
+    tracks.stop();
+  }
   draw();
 });
 results.onResults(draw);
 onScreenChange((now, last) => {
-  if (now.mode !== last.mode && now.mode === "watch") editing = selectedStop = null;
+  if (now.mode !== last.mode && now.mode !== "edit") {
+    editing = selectedStop = null;
+    tracks.stop();
+  }
   draw();
 });

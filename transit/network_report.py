@@ -7,14 +7,15 @@ from transit.modes import MODES
 from transit.network import Network, real_stops
 from transit.road_paths import Piece
 from transit.settings import make_rules
+from transit.tracks import TrackPaths, building_cost
 
 SIDES = [0, 1, -1, 2, -2, 3, -3, 4, -4]     # the middle of the road first, then either side
 
 
 def describe_network(network: Network, pathfinders: Pathfinders, rules=make_rules()) -> dict:
     traced = [trace(route, network, pathfinders, rules) for route in network.routes]
-    used = [[piece for line in lines for piece in _roads_used(line, pathfinders)] for lines in traced]
-    sides = _choose_sides([{road for road, *_ in pieces} for pieces in used])
+    used = [[piece for line in lines for piece in _roads_used(line)] for lines in traced]
+    sides = _choose_sides([{(lines[0].mode.runs_on, road) for road, *_ in pieces} for lines, pieces in zip(traced, used)])
     return {
         "network": asdict(network),
         "lines": [
@@ -22,8 +23,10 @@ def describe_network(network: Network, pathfinders: Pathfinders, rules=make_rule
                 "route": lines[0].route.id,
                 "side": side,
                 # Every type of vehicle goes the same way, or very nearly, so the first will do.
-                "legs": [_describe_leg(leg, pathfinders[lines[0].mode.runs_on]) for leg in lines[0].out],
-                "pieces": _pieces_to_draw(pieces, pathfinders[lines[0].mode.runs_on]),
+                "legs": [_describe_leg(leg, lines[0].finder) for leg in lines[0].out],
+                "pieces": _pieces_to_draw(pieces, lines[0].finder),
+                "problem": lines[0].problem,
+                "on_tracks": lines[0].mode.runs_on == "tracks",
                 "metres_out": round(sum(leg.metres for leg in lines[0].out)),
                 "metres_back": round(sum(leg.metres for leg in lines[0].back)),
                 **_describe_timetables(lines),
@@ -32,6 +35,20 @@ def describe_network(network: Network, pathfinders: Pathfinders, rules=make_rule
         ],
         "real_stops": [asdict(stop) for stop in real_stops(pathfinders.location)],
         "modes": [asdict(mode) for mode in MODES.values()],
+        **_describe_tracks(network, pathfinders, rules),
+    }
+
+
+def _describe_tracks(network: Network, pathfinders: Pathfinders, rules) -> dict:
+    paths = pathfinders.tracks(network)
+    return {
+        "tracks": [{
+            "id": track.id, "points": _rounded(line), "metres": round(metres), "kind": track.kind,
+            # Halfway between each two points, where dragging adds another.
+            "middles": _rounded(middles), "blocked_by": blocked_by, "problem": problem,
+        } for track, line, metres, middles, blocked_by, problem in zip(
+            network.tracks, paths.lines, paths.metres, paths.middles, paths.blocked_by, paths.problems)],
+        "building_cost": building_cost(paths, rules),
     }
 
 
@@ -62,7 +79,7 @@ def leg_points(leg, finder) -> list:
     return _rounded([point for path in leg.paths for piece in path.pieces for point in finder.points(piece)])
 
 
-def _roads_used(line: Line, pathfinders: Pathfinders) -> list[tuple]:
+def _roads_used(line: Line) -> list[tuple]:
     """Every piece of road the line uses, as (road, low, high, forwards)."""
     return [(piece.road, min(piece.start, piece.end), max(piece.start, piece.end), piece.forwards)
             for leg in line.out + line.back for path in leg.paths for piece in path.pieces
@@ -87,6 +104,7 @@ def _pieces_to_draw(used: list[tuple], finder) -> list[dict]:
             "points": _rounded(points[::-1] if reversed_ else points),
             "both_ways": both,
             "backwards": not both and (True in ways) == reversed_,
+            "tunnel": isinstance(finder, TrackPaths) and finder.is_tunnel(Piece(road, low, high)),
         })
     return drawn
 

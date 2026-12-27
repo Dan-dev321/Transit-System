@@ -1,12 +1,10 @@
 // Builds a simple 3D bus out of flat-coloured shapes. Everything is in metres: x is forwards,
 // y is up and z is to the right.
-//
-// Every shape is then merged into one, with its colour stored at each corner. Drawing a bus
-// is then a single instruction to the graphics card, not one for each window and wheel.
 
 import * as THREE from "../vendor/three.module.min.js";
+import { BRAKE, DARK, GLASS, LAMP, ROOF, VENT, lettering, material, merge } from "./model-parts.js";
 
-const GLASS = "#22343f", DARK = "#2a3338", TYRE = "#1c2124", HUB = "#aab4b9", ROOF = "#f3f5f4", VENT = "#d5dbdc", LAMP = "#fff6d8", BRAKE = "#c4123a";
+const TYRE = "#1c2124", HUB = "#aab4b9";
 
 // `slope` is how far the front leans back, and `doors` is where they are along the left side.
 const MODELS = {
@@ -17,11 +15,8 @@ const MODELS = {
 
 // Which model suits a vehicle with room for this many people.
 export const modelFor = (capacity) => (capacity <= 35 ? "small" : capacity <= 80 ? "large" : "double");
-export const lengthOf = (model) => MODELS[model].length;
-export const heightOf = (model) => MODELS[model].height;
 
-const material = new THREE.MeshLambertMaterial({ vertexColors: true, side: THREE.DoubleSide });
-const bodies = new Map(), signs = new Map();
+const bodies = new Map();
 
 // A bus painted in a route's colour, with its name on the front. Buses that look the same
 // share their shapes. With `drivesOnRight`, the doors are on the other side.
@@ -105,48 +100,10 @@ const signHeight = ({ decks, height }) => (decks === 1 ? height - 0.42 : 2.52);
 
 // The route's name in lights.
 function makeSign(size, name, isMirrored) {
-  const key = `${name} ${isMirrored}`;
-  if (!signs.has(key)) {
-    const canvas = Object.assign(document.createElement("canvas"), { width: 256, height: 44 });
-    const pen = canvas.getContext("2d");
-    pen.fillStyle = "#11181c";
-    pen.fillRect(0, 0, 256, 44);
-    if (isMirrored) {                   // the whole bus is mirrored, so mirror the words back
-      pen.translate(256, 0);
-      pen.scale(-1, 1);
-    }
-    pen.fillStyle = "#ffcb1f";
-    pen.font = '700 34px "Overpass", sans-serif';
-    pen.textAlign = "center";
-    pen.textBaseline = "middle";
-    pen.fillText(name, 128, 24, 244);
-    const texture = new THREE.CanvasTexture(canvas);
-    texture.colorSpace = THREE.SRGBColorSpace;
-    signs.set(key, new THREE.MeshBasicMaterial({ map: texture, side: THREE.DoubleSide }));
-  }
-  const sign = new THREE.Mesh(new THREE.PlaneGeometry(size.width - 0.5, 0.34), signs.get(key));
+  const sign = new THREE.Mesh(new THREE.PlaneGeometry(size.width - 0.5, 0.34), lettering(name, isMirrored));
   const [x, y, lean] = onFront(size, signHeight(size), 0.09);
   sign.position.set(x, y, 0);
   sign.rotation.set(0, Math.PI / 2, 0);
   sign.rotateX(-lean);
   return sign;
-}
-
-function merge(parts) {
-  const positions = [], normals = [], colors = [], paint = new THREE.Color();
-  for (const [shape, color] of parts) {
-    const loose = shape.index ? shape.toNonIndexed() : shape;
-    paint.set(color);
-    const { position, normal } = loose.attributes;
-    for (let i = 0; i < position.count; i += 1) {
-      positions.push(position.getX(i), position.getY(i), position.getZ(i));
-      normals.push(normal.getX(i), normal.getY(i), normal.getZ(i));
-      colors.push(paint.r, paint.g, paint.b);
-    }
-  }
-  const merged = new THREE.BufferGeometry();
-  for (const [name, values] of [["position", positions], ["normal", normals], ["color", colors]]) {
-    merged.setAttribute(name, new THREE.Float32BufferAttribute(values, 3));
-  }
-  return merged;
 }

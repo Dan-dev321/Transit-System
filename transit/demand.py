@@ -156,7 +156,7 @@ def _find_problems(demand: Demand, attraction: dict) -> list[str]:
     if demand.people.residents <= 0:
         warnings.append("No homes were found here, so there are no residents to make trips.")
 
-    inside = np.array([not zone.is_gateway for zone in demand.people.zones])
+    inside = np.array([not zone.is_gateway for zone in demand.people.zones], dtype=bool)
 
     def times_over(purposes: list[str], capacity: float) -> float:
         people = sum(demand.outings[p][:, inside].sum() for p in purposes if p in demand.outings)

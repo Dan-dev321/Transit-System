@@ -39,8 +39,8 @@ class Setting:
     choices: tuple = ()             # (value, label) pairs to show as buttons, not a number
 
 
-TICKETS, COSTS, WILLING, DEMAND, DRIVING, PATIENCE = (
-    "Ticket prices", "Running costs", "Willingness to use public transport",
+TICKETS, COSTS, BUILDING, WILLING, DEMAND, DRIVING, PATIENCE = (
+    "Ticket prices", "Running costs", "Building costs", "Willingness to use public transport",
     "How many people travel", "Driving and traffic", "Patience and boarding")
 
 # The larger pages have a heading for each group, in this order.
@@ -54,6 +54,8 @@ SETTINGS = [
 
     Setting("fuel_price", "Fuel price", COSTS, PLACE, guess.FUEL_PRICE, 0, 10, 0.05, "€ a litre",
             "Affects your vehicles, and people who drive.", page=ADVANCED),
+    Setting("power_price", "Electricity price", COSTS, PLACE, guess.POWER_PRICE, 0, 5, 0.01, "€ a kWh",
+            "For trams and trains.", page=ADVANCED),
     Setting("driver_cost", "Driver and staff", COSTS, PLAN, guess.DRIVER_COST, 0, 200, 1, "€ an hour",
             "For each vehicle on the road.", page=ADVANCED),
     Setting("stop_cost", "Looking after each stop", COSTS, PLAN, 0, 0, 500, 1, "€ a day",
@@ -63,6 +65,14 @@ SETTINGS = [
             "The shortest it can be. Longer breaks need more vehicles."),
     Setting("break_share", "Break for the length of the journey", COSTS, PLAN, guess.BREAK_SHARE, 0, 50, 1, "% of it",
             "Used when it is longer than the shortest break."),
+
+    Setting("street_track_price", "Track along a street", BUILDING, PLACE, guess.STREET_TRACK_PRICE, 0, 5000, 1, "€ million a km",
+            "Both directions, with moving the pipes and cables underneath.", page=ADVANCED),
+    Setting("track_price", "Track in the open", BUILDING, PLACE, guess.TRACK_PRICE, 0, 5000, 1, "€ million a km", page=ADVANCED),
+    Setting("tunnel_price", "Track in a tunnel", BUILDING, PLACE, guess.TUNNEL_PRICE, 0, 5000, 5, "€ million a km", page=ADVANCED),
+    Setting("station_price", "Station above ground", BUILDING, PLACE, guess.STATION_PRICE, 0, 5000, 0.5, "€ million", page=ADVANCED),
+    Setting("underground_station_price", "Underground station", BUILDING, PLACE, guess.UNDERGROUND_STATION_PRICE, 0, 5000, 5, "€ million",
+            "When every track at it is in a tunnel.", page=ADVANCED),
 
     Setting("fuss", "Willing to use public transport", WILLING, PLACE, guess.TRANSIT_FEELS_MIN, 0, 60, 1, "minutes",
             choices=((guess.TRANSIT_FEELS_MIN + 8, "Less"), (guess.TRANSIT_FEELS_MIN, "Usual"),

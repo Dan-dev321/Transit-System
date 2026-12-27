@@ -166,6 +166,12 @@
         </table>
       </div>
 
+      <div id="building-block" hidden>
+        <h2>Building it</h2>
+        <div id="building-total" class="tiles"></div>
+        <ul id="building-figures" class="figures"></ul>
+      </div>
+
       <details class="group">
         <summary><span>Day by day</span></summary>
         <div>
@@ -257,7 +263,24 @@
         <div id="choose-route">
           <div id="edit-routes" class="badges"></div>
           <p id="choose-hint"></p>
+          <button type="button" id="lay-tracks">Tracks</button>
           <button type="button" id="new-route" class="main-action">New route</button>
+          <div id="route-kinds" class="switch" role="group" aria-label="Kind of route" hidden>
+            <button type="button" value="bus">Bus</button>
+            <button type="button" value="tram">Tram</button>
+            <button type="button" value="overground">Overground</button>
+            <button type="button" value="underground">Underground</button>
+          </div>
+        </div>
+        <div id="track-editor" hidden>
+          <p id="track-hint"></p>
+          <div id="track-depth" class="switch" role="group" aria-label="New tracks are">
+            <button type="button" value="street">Street</button>
+            <button type="button" value="open">Open</button>
+            <button type="button" value="tunnel">Tunnel</button>
+          </div>
+          <strong id="track-cost"></strong>
+          <button type="button" id="tracks-done" class="main-action">Done</button>
         </div>
         <div id="route-editor" hidden>
           <div id="route-fields">

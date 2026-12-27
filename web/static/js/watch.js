@@ -153,6 +153,9 @@ function drawRoute(route) {
   if (route.stops.length < 2) {
     return showCard(badge(route), [textSpan("This route isn't finished."), edit], () => select(null));
   }
+  if (line.problem) {
+    return showCard(badge(route), [Object.assign(document.createElement("p"), { className: "warning", textContent: line.problem }), edit], () => select(null));
+  }
   const now = Object.assign(document.createElement("p"), { className: "hint" });
   now.setAttribute("aria-live", "off");
   liveWords = () => {
@@ -216,7 +219,7 @@ function allFigures(line, use) {
       ...part("Money for one day", [
         ["Fares", euros(use.income)],
         ["Drivers and staff", euros(use.costs.drivers)],
-        ["Fuel", euros(use.costs.fuel)],
+        ["Fuel or electricity", euros(use.costs.fuel)],
         ["Repairs and tyres", euros(use.costs.repairs)],
         ["Owning the vehicles", euros(use.costs.vehicles)],
         ...(isMixed ? use.kinds.map((kind) => [`Cost of the ${nameOf(kind)}`, euros(kind.cost)]) : []),

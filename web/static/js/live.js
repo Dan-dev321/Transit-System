@@ -11,6 +11,7 @@ import { balance, byId, clock as asClock, showStatus } from "./ui.js";
 import { visuals } from "./visuals.js";
 
 const DAY = 24 * 60 * 60;
+const METRES_PER_DEGREE = 111195;   // of latitude
 const SECONDS_AHEAD = 3;            // how much film to keep ready, in real seconds
 const LEFT_BEHIND_SHOWN = 20 * 60;  // how long a stop is marked after people couldn't get on
 
@@ -24,6 +25,7 @@ let speed = 15;             // seconds of the world for each real second
 let shapes = [];            // the stretches of road, each { points, along }
 let events = [];            // things still to happen on the screen, in order: { at, happen }
 const vehicles = new Map(); // id -> its hops, each from one stop to the next
+const cameFrom = new Map(); // id -> the shape of the hop before, for trains longer than a station
 const queues = new Map();   // stop id -> Map of the routes wanted ("r1" or "r1,r2") -> people
 const rests = new Map();    // vehicle id -> { until, on }: when it leaves again, and who is still on board
 const leftBehind = new Map();   // stop id -> when somebody last couldn't get on
@@ -57,7 +59,7 @@ function clear() {
   events = [];
   today = null;
   days = reports = week = [];
-  for (const map of [vehicles, queues, rests, leftBehind]) map.clear();
+  for (const map of [vehicles, cameFrom, queues, rests, leftBehind]) map.clear();
   filmedUntil = time = 0;
   fetching = false;
 }
@@ -94,18 +96,20 @@ export function refresh() {
 
 export const startAgain = () => receive(() => api.restartWorld(plan.locationId, plan.id), startFrom);
 
-function skip(seconds) {
-  if (worldOf && !fetching) {
-    receive(() => api.advanceWorld(plan.locationId, plan.id, { seconds, skip: true }), startFrom);
-  }
+async function skip(seconds) {
+  const wanted = worldOf;
+  while (wanted && wanted === worldOf && fetching) await soon();
+  if (wanted && wanted === worldOf) receive(() => api.advanceWorld(plan.locationId, plan.id, { seconds, skip: true }), startFrom);
 }
+
+const soon = () => new Promise((resolve) => { setTimeout(resolve, 50); });
 
 // Move the clock on to a later time, a day at a time at most.
 export async function skipTo(target) {
   const wanted = worldOf;
   showStatus("Moving the clock on…");
   while (wanted === worldOf && target - filmedUntil > 1) {
-    if (fetching) await new Promise((resolve) => { setTimeout(resolve, 50); });
+    if (fetching) await soon();
     else {
       const before = filmedUntil;
       await receive(() => api.advanceWorld(plan.locationId, plan.id, { seconds: Math.min(DAY, target - filmedUntil), skip: true }), startFrom);
@@ -127,7 +131,7 @@ function addFilm(film) {
     ...film.queues.map(([at, stop, wants, people]) => ({ at, happen: () => setWaiting(stop, wants, people) })),
     ...film.rests.map(([at, vehicle, until, on]) => ({ at, happen: () => rests.set(vehicle, { until, on }) })),
     ...film.turned_away.map(([at, stop]) => ({ at, happen: () => leftBehind.set(stop, at) })),
-    ...film.gone.map(([at, vehicle]) => ({ at, happen: () => { vehicles.delete(vehicle); rests.delete(vehicle); } })),
+    ...film.gone.map(([at, vehicle]) => ({ at, happen: () => { vehicles.delete(vehicle); cameFrom.delete(vehicle); rests.delete(vehicle); } })),
     { at: film.clock, happen: () => { ({ today, days, reports, week } = film); } },
   ];
   events = [...events, ...added.sort((a, b) => a.at - b.at)];
@@ -146,8 +150,8 @@ function play(until) {
   while (done < events.length && events[done].at <= time) events[done++].happen();
   if (done) events = events.slice(done);
   // Forget hops that are over, but keep the last one: the vehicle is still at the end of it.
-  for (const hops of vehicles.values()) {
-    while (hops.length > 1 && hops[1].leaves <= time) hops.shift();
+  for (const [id, hops] of vehicles) {
+    while (hops.length > 1 && hops[1].leaves <= time) cameFrom.set(id, hops.shift().shape);
   }
 }
 
@@ -182,21 +186,52 @@ function measure(points) {
     along.push(along[i - 1] + Math.hypot(points[i][0] - points[i - 1][0], (points[i][1] - points[i - 1][1]) * squeeze));
   }
   const total = along.at(-1) || 1;
-  return { points, along: along.map((distance) => distance / total) };
+  return { points, along: along.map((distance) => distance / total), metres: total * METRES_PER_DEGREE };
 }
 
 // Where a vehicle is now and what it is doing, or null if it hasn't set off yet.
 export function whereIs(id) {
   const hop = vehicles.get(id)?.[0];
   if (!hop || hop.leaves > time) return null;
-  const { points, along } = shapes[hop.shape];
   const share = Math.min(1, (time - hop.leaves) / Math.max(1, hop.arrives - hop.leaves));
+  const { lat, lon, from, to } = pointAlong(shapes[hop.shape], share);
+  const isStopped = share === 1, rest = isStopped && rests.get(id)?.until > time ? rests.get(id) : null;
+  return { id, hop, isStopped, on: rest ? rest.on : isStopped ? hop.staying_on : hop.on_board, restsUntil: rest?.until ?? null, share, from, to, lat, lon };
+}
+
+// The point a share of the way along a shape, and the two corners it is between. Less than 0 or
+// more than 1 carries straight on past the end.
+function pointAlong({ points, along }, share) {
   let i = along.findIndex((distance) => distance >= share);
+  if (i < 0) i = along.length - 1;
   if (i < 1) i = 1;
   const a = points[i - 1], b = points[i] ?? a;
   const part = (share - along[i - 1]) / ((along[i] - along[i - 1]) || 1);
-  const isStopped = share === 1, rest = isStopped && rests.get(id)?.until > time ? rests.get(id) : null;
-  return { id, hop, isStopped, on: rest ? rest.on : isStopped ? hop.staying_on : hop.on_board, restsUntil: rest?.until ?? null, from: a, to: b, lat: a[0] + (b[0] - a[0]) * part, lon: a[1] + (b[1] - a[1]) * part };
+  return { from: a, to: b, lat: a[0] + (b[0] - a[0]) * part, lon: a[1] + (b[1] - a[1]) * part };
+}
+
+// Where each carriage of a train is, from the front, with the middle of the train at its place.
+export function carriages({ id, hop, share }, count, spacing) {
+  const shape = shapes[hop.shape], before = shapes[cameFrom.get(id)], half = count * spacing / 2;
+  // The back of it may still be on the track before, unless it turned round at this station.
+  const carriesOn = before && sameWay(before, shape);
+  let middle = share * shape.metres;
+  if (shape.metres > 2 * half) {            // at the ends of the line, keep all of it on the track
+    if (!carriesOn) middle = Math.max(middle, half);
+    if (hop.to_end) middle = Math.min(middle, shape.metres - half);
+  }
+  return Array.from({ length: count }, (_, car) => {
+    const metres = middle + ((count - 1) / 2 - car) * spacing;
+    if (metres < 0 && carriesOn) return pointAlong(before, 1 + metres / before.metres);
+    return pointAlong(shape, metres / shape.metres);
+  });
+}
+
+function sameWay(before, after) {
+  const [a, b] = before.points.slice(-2), [c, d] = after.points;
+  const squeeze = Math.cos(b[0] * Math.PI / 180) ** 2;
+  const joins = Math.abs(b[0] - c[0]) + Math.abs(b[1] - c[1]) < 1e-4;
+  return joins && (b[0] - a[0]) * (d[0] - c[0]) + (b[1] - a[1]) * (d[1] - c[1]) * squeeze > 0;
 }
 
 export const allVehicles = () => [...vehicles.keys()].map(whereIs).filter(Boolean);

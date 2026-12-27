@@ -189,7 +189,7 @@ def running_costs(line: Line, rules=make_rules()) -> dict[str, float]:
     hours = timetable.departures * timetable.round_trip_min / 60
     return {
         "drivers": hours * rules.driver_cost,
-        "fuel": timetable.km_per_day * vehicle.litres_per_100km / 100 * rules.fuel_price,
+        "fuel": timetable.km_per_day * (vehicle.cost_per_km(rules) - vehicle.repairs_per_km),       # or electricity
         "repairs": timetable.km_per_day * vehicle.repairs_per_km,
         "vehicles": timetable.vehicles * vehicle.cost_per_day,
     }
@@ -214,8 +214,8 @@ def _who_could_switch(zones: list, can_drive: float) -> tuple[np.ndarray, np.nda
     People who arrive by road are already in a car or coach, so they won't change to a
     bus. People who arrive at a station have no car with them.
     """
-    by_road = np.array([zone.is_gateway and not zone.is_station for zone in zones])
-    by_train = np.array([zone.is_station for zone in zones])
+    by_road = np.array([zone.is_gateway and not zone.is_station for zone in zones], dtype=bool)
+    by_train = np.array([zone.is_station for zone in zones], dtype=bool)
     winnable = ~(by_road[:, None] | by_road[None, :])
     driving = np.where(by_train[:, None] | by_train[None, :], 0.0, can_drive)
     return winnable.astype(float), driving

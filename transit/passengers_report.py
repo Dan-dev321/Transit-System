@@ -4,7 +4,7 @@ from collections import defaultdict
 import numpy as np
 
 from transit.demand import Demand
-from transit.lines import Line, Pathfinders
+from transit.lines import Line
 from transit.network import Network
 from transit.passengers import Passengers
 from transit.settings import make_rules
@@ -14,7 +14,7 @@ LONGEST_GAP_MIN = 240           # after a longer gap than this, the route has si
 
 
 def describe_passengers(result: Passengers, demand: Demand, network: Network, lines: list[Line],
-                        pathfinders: Pathfinders, rules=make_rules()) -> dict:
+                        rules=make_rules()) -> dict:
     residents = np.array(demand.people.neighbourhood_residents)
     walk = result.walk_from_homes
     cost = result.fixed_cost + sum(use.cost for use in result.lines)
@@ -44,7 +44,7 @@ def describe_passengers(result: Passengers, demand: Demand, network: Network, li
         "easy_walk_percent": _percent(residents[walk <= rules.easy_walk].sum(), residents.sum()),
         "too_far_percent": _percent(residents[walk > rules.longest_walk].sum(), residents.sum()),
         "far_areas": _far_areas(demand, residents, walk, rules.easy_walk),
-        "loads": _loads_by_road(result, lines, pathfinders),
+        "loads": _loads_by_road(result, lines),
     }
 
 
@@ -90,7 +90,7 @@ def _usual_wait(lines: list[Line], rules) -> int | None:
     return round(sum(gap * min(gap / 2, rules.longest_wait) for gap in gaps) / sum(gaps))
 
 
-def _loads_by_road(result: Passengers, lines: list[Line], pathfinders: Pathfinders) -> list[dict]:
+def _loads_by_road(result: Passengers, lines: list[Line]) -> list[dict]:
     """How many people travel along each piece of road in each direction, on any route."""
     people, places = defaultdict(float), {}
     for line, both_ways in zip(lines, result.leg_loads):
@@ -100,7 +100,7 @@ def _loads_by_road(result: Passengers, lines: list[Line], pathfinders: Pathfinde
                     for piece in path.pieces:
                         key = line.mode.runs_on, piece
                         people[key] += load
-                        places[key] = pathfinders[line.mode.runs_on]
+                        places[key] = line.finder
     return [
         {"people": round(count), "points": [(round(lat, 6), round(lon, 6)) for lat, lon in places[key].points(key[1])]}
         for key, count in people.items() if count >= 1

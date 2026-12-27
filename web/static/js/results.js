@@ -5,7 +5,7 @@ import { network, onPlanChange, plan } from "./plan.js";
 import * as drawing from "./results-map.js";
 import * as live from "./live.js";
 import { isOpen, onScreenChange } from "./screen.js";
-import { badge, balance, byId, count, euros, figures, hourBars, roughly, showStatus, textSpan, tiles } from "./ui.js";
+import { badge, balance, byId, count, euros, figures, hourBars, millions, roughly, showStatus, textSpan, tiles } from "./ui.js";
 
 let latest = 0;             // counts requests, so that a slow old answer is ignored
 let working = false;
@@ -58,6 +58,7 @@ function draw() {
     [profit < 0 ? "Loss" : "Profit", euros(Math.abs(profit))],
     ...(cost_each === null ? [] : [["Cost for each journey", euros(cost_each, 2)]]),
   ]);
+  drawBuilding();
   fill("journey-figures", riders < 1 ? [["Nobody travels yet", ""]] : [
     ["Average walk, both ends", minutes(results.walk_min)],
     ["Average wait", minutes(results.wait_min)],
@@ -75,6 +76,21 @@ function draw() {
     Object.assign(document.createElement("p"), { className: "warning", textContent: text })));
   drawRoutes();
   drawHours();
+}
+
+// The one-off price of tracks and stations, apart from the daily costs.
+function drawBuilding() {
+  const { total, parts, ...built } = plan.answer.building_cost;
+  byId("building-block").hidden = !total;
+  if (!total) return;
+  byId("building-total").replaceChildren(...tiles([[millions(total), "for tracks and stations, paid once"]]));
+  fill("building-figures", [
+    [`${built.km.street.toFixed(1)} km of track along streets`, millions(parts.street)],
+    [`${built.km.open.toFixed(1)} km of track in the open`, millions(parts.open)],
+    [`${built.km.tunnel.toFixed(1)} km of tunnel`, millions(parts.tunnel)],
+    [count(built.stations, "station"), millions(parts.stations)],
+    [count(built.underground_stations, "underground station"), millions(parts.underground_stations)],
+  ].filter(([, price]) => price !== millions(0)));
 }
 
 // The real days come from the live world. Everything else in the drawer is a forecast.

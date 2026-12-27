@@ -24,7 +24,7 @@ from transit.passengers import fixed_cost
 MINUTE, HOUR = 60, 3600
 OPENS_AT = 7 * HOUR             # the time on day 1 when a new world is first shown
 SHORTEST_TURN = 60              # how quickly a late vehicle can set off again
-QUICK_BOARDERS = 5              # the usual stopping time is long enough for this many people
+QUICK_BOARDERS = 5              # the usual stopping time is long enough for this many people at each door
 LONGEST_REST = HOUR             # vehicles with nothing to do for longer than this go home
 DAYS_REMEMBERED = 60
 EVENTS_REMEMBERED = 20
@@ -269,14 +269,15 @@ class World:
         """Let people on, then set off for the next stop."""
         trip, call = vehicle.trip, vehicle.call
         boarded = self._board(vehicle, trip.stops[call])
-        slow = self.plan.rules.boarding_seconds * max(0, boarded + vehicle.got_off - QUICK_BOARDERS)
+        slow = self.plan.rules.boarding_seconds * max(0, (boarded + vehicle.got_off) / trip.line.vehicle.doors - QUICK_BOARDERS)
         leaves, leg = self.clock + slow, trip.legs[call]
         arrives = leaves + leg.seconds
         kind = trip.line.vehicle
-        self.today.cost += leg.metres / 1000 * (kind.litres_per_100km / 100 * self.plan.rules.fuel_price + kind.repairs_per_km)
+        self.today.cost += leg.metres / 1000 * kind.cost_per_km(self.plan.rules)
         vehicle.hop = {
             "vehicle": vehicle.id, "route": vehicle.route, "name": trip.line.route.name, "color": trip.line.route.color,
-            "kind": kind.name, "capacity": kind.capacity, "on_board": len(vehicle.on_board),
+            "kind": kind.name, "mode": kind.mode, "under": self._is_under(trip, call),
+            "to_end": call + 1 == len(trip.legs) and trip.stops[0] != trip.stops[-1], "capacity": kind.capacity, "on_board": len(vehicle.on_board),
             "staying_on": sum(1 for person in vehicle.on_board if person.legs_left > 1), "shape": self._shape_number(vehicle),
             "to": trip.stops[call + 1], "leaves": leaves, "arrives": arrives,
             "late": max(0, self.clock - vehicle.begins - trip.planned[call]),
@@ -360,11 +361,18 @@ class World:
         self.today.cost += (self.clock - vehicle.paid_until) / HOUR * self.plan.rules.driver_cost
         vehicle.paid_until = self.clock
 
+    def _is_under(self, trip: Trip, call: int) -> bool:
+        """Whether most of the way to the next stop is in a tunnel."""
+        if trip.line.mode.runs_on != "tracks":
+            return False
+        finder, pieces = trip.line.finder, [piece for path in trip.legs[call].paths for piece in path.pieces]
+        return sum(finder.metres[piece.road] * (1 if finder.is_tunnel(piece) else -1) for piece in pieces) > 0
+
     def _shape_number(self, vehicle: Vehicle) -> int:
         """Give each different stretch of road a number, so the page only needs its shape once."""
         trip, call = vehicle.trip, vehicle.call
         if call not in trip.shapes:             # working out a shape is slow, so only do it once
-            shape = tuple(leg_points(trip.legs[call], vehicle.plan.pathfinders[trip.line.mode.runs_on]))
+            shape = tuple(leg_points(trip.legs[call], trip.line.finder))
             if shape not in self._numbers:
                 self._numbers[shape] = len(self.shapes)
                 self.shapes.append(shape)

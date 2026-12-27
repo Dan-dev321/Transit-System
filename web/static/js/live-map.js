@@ -13,12 +13,14 @@
 
 import * as live from "./live.js";
 import { maplibreMap as map } from "./map.js";
+import { carsOf, isTrain, spacingOf, widthOf } from "./train-shape.js";
 import { network, plan, routeCalled } from "./plan.js";
 import { isEditing, isNetworkShown } from "./screen.js";
 import { buses3D } from "./view-3d.js";
 import { visuals } from "./visuals.js";
 
 const PICTURES_FROM = 11, ABOVE_FROM = 16, PEOPLE_FROM = 16, COUNTS_FROM = 13.2;
+const SHORTEST_PX = 54, BUS_M = 12;
 const MANY = 15;                // with more vehicles than this, dots are kept for longer
 const INK = "#1b2a33", RED = "#c4123a", YELLOW = "#ffcb1f";
 
@@ -70,6 +72,7 @@ function paint() {
   }
 
   const places = live.allVehicles();
+  const bigger = Math.max(1, SHORTEST_PX * metresPerPixel() / BUS_M);       // never too small to make out
   if (followed) {
     const place = places.find(({ id }) => id === followed);
     if (place) map.jumpTo({ center: [place.lon, place.lat] });
@@ -87,7 +90,14 @@ function paint() {
     if (onScreen(p)) drawQueue(p, waiting, isMarked, zoom);
   }
   const asDots = !visuals.pictures || zoom < PICTURES_FROM || (places.length > MANY && zoom < PICTURES_FROM + 2);
-  const models = drawModels(asDots || zoom < ABOVE_FROM ? [] : places);
+  const isClose = !asDots && zoom >= ABOVE_FROM;
+  if (isClose) {
+    for (const place of places) {
+      const { mode } = place.hop;
+      if (isTrain(mode)) place.cars = live.carriages(place, carsOf(mode), spacingOf(mode) * bigger);
+    }
+  }
+  const models = drawModels(isClose ? places : [], bigger);
   // The selected one is painted last, so that it is never covered.
   for (const place of places.sort((a, b) => (a.id === selected) - (b.id === selected))) {
     const p = map.project(models?.at.get(place.id) ?? [place.lon, place.lat]);
@@ -95,10 +105,13 @@ function paint() {
     // The middle of a model is above the road.
     const height = models ? models.bigger * 3.2 / metresPerPixel() * Math.sin(map.getPitch() * Math.PI / 180) : 0;
     drawn.push({ id: place.id, x: p.x, y: p.y - height / 2, reach: 17 + height });
+    const usual = pen.globalAlpha;
+    if (place.hop.under && !models) pen.globalAlpha = usual * 0.6;         // it is in a tunnel
     if (asDots) drawDot(p, place);
-    else if (zoom < ABOVE_FROM) drawPicture(p, place);
+    else if (!isClose) drawPicture(p, place);
     else if (models) labelVehicle(place, p.x, p.y - height * 1.45 - 16);
-    else drawFromAbove(p, place);
+    else drawFromAbove(p, place, bigger);
+    pen.globalAlpha = usual;
   }
   pen.globalAlpha = 1;
 }
@@ -108,11 +121,11 @@ const metresPerPixel = () => 40075016 * Math.cos(map.getCenter().lat * Math.PI /
 // In 3D, hand the vehicles to buses-3d.js. Returns what it says about them, or null if they
 // have to be drawn flat.
 let modelsShown = 0;
-function drawModels(places) {
+function drawModels(places, bigger = 1) {
   const models = buses3D();
   if (!models || (!places.length && !modelsShown)) return null;
   modelsShown = places.length;
-  const shown = models.setBuses(places, { centre: map.getCenter().wrap(), metresPerPixel: metresPerPixel(), drivesOnRight: Boolean(visuals.right) });
+  const shown = models.setBuses(places, { centre: map.getCenter().wrap(), bigger, drivesOnRight: Boolean(visuals.right) });
   map.triggerRepaint();
   return places.length ? shown : null;
 }
@@ -158,11 +171,21 @@ function drawPicture({ x, y }, { id, hop, on, restsUntil }) {
   drawFullness(on, hop.capacity, left + 4, top + 15.5, width - 8);
 }
 
-// Its shape from above, to scale once you are close enough.
-function drawFromAbove({ x, y }, place) {
-  const { id, hop, from, to } = place, metres = metresPerPixel();
-  const bigger = Math.max(1, 54 / (12 / metres));             // never too small to make out
-  const length = (5.5 + Math.min(hop.capacity, 110) * 0.085) / metres * bigger, width = 3.6 / metres * bigger;
+// Its shape from above, to scale once you are close enough. A train is several shapes.
+function drawFromAbove({ x, y }, place, bigger) {
+  const { hop, cars } = place, scale = bigger / metresPerPixel();
+  if (cars) {
+    const length = (spacingOf(hop.mode) - 0.6) * scale, width = widthOf(hop.mode) * 1.3 * scale;
+    cars.forEach((car, i) => drawShape(map.project([car.lon, car.lat]), car, place, length, width, i === 0));
+    labelVehicle(place, x, y - Math.max(width, 14) - 12);
+    return;
+  }
+  const length = (5.5 + Math.min(hop.capacity, 110) * 0.085) * scale, width = 3.6 * scale;
+  drawShape({ x, y }, place, place, length, width, true);
+  labelVehicle(place, x, y - Math.max(width, length * 0.35) - 12);
+}
+
+function drawShape({ x, y }, { from, to }, { id, hop }, length, width, isFront) {
   const a = map.project([from[1], from[0]]), b = map.project([to[1], to[0]]);
   pen.save();
   pen.translate(x, y);
@@ -171,13 +194,14 @@ function drawFromAbove({ x, y }, place) {
   pen.fillStyle = hop.color;
   pen.fill();
   outline(id === selected ? YELLOW : "white", id === selected ? 4.5 : 3);
-  pen.fillStyle = "#dfeef5";                                  // the windscreen shows which way it is going
-  box(length / 2 - width * 0.42, -width * 0.38, width * 0.26, width * 0.76, width * 0.08);
-  pen.fill();
+  if (isFront) {
+    pen.fillStyle = "#dfeef5";                                // the windscreen shows which way it is going
+    box(length / 2 - width * 0.42, -width * 0.38, width * 0.26, width * 0.76, width * 0.08);
+    pen.fill();
+  }
   pen.fillStyle = "rgb(255 255 255 / .28)";                   // hatches on the roof
   for (const middle of [-0.3, 0.12]) pen.fillRect(length * middle, -width * 0.2, length * 0.12, width * 0.4);
   pen.restore();
-  labelVehicle(place, x, y - Math.max(width, length * 0.35) - 12);
 }
 
 function drawFullness(on, capacity, left, top, width) {

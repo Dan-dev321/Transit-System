@@ -4,17 +4,22 @@ A route only says which stops to call at. This finds the way between them, using
 whichever pathfinder suits the route's kind of transport.
 """
 import math
-from dataclasses import dataclass
+from collections import OrderedDict
+from dataclasses import dataclass, replace
+from functools import cached_property
 
 from transit.location import Location
 from transit.modes import MODES, Mode
 from transit.network import LOOP, Network, Route, Shift
 from transit.road_paths import Pace, Path, RoadPaths
 from transit.settings import make_rules
+from transit.tracks import Buildings, NoWay, TrackPaths
 from transit.vehicles import VehicleType
 
-# What a mode runs on -> the class that finds paths for it.
+# What a mode runs on -> the class that finds paths for it. Tracks are different, because they
+# belong to a network and not to a location. See Pathfinders.on.
 PATHFINDERS = {"roads": RoadPaths}
+VERSIONS_REMEMBERED = 6
 
 
 def break_after(minutes: float, rules) -> float:
@@ -49,7 +54,9 @@ class Line:
     vehicle: VehicleType
     out: list[Leg]
     back: list[Leg]
+    finder: "RoadPaths | TrackPaths"
     timetable: "Timetable | None" = None
+    problem: str = ""           # why there is no way along it, if there isn't
 
     @property
     def id(self) -> str:
@@ -98,11 +105,32 @@ class Pathfinders:
     def __init__(self, location: Location):
         self.location = location
         self._made = {}
+        self._tracks: OrderedDict = OrderedDict()       # for the last few versions of each network's tracks
 
     def __getitem__(self, runs_on: str):
         if runs_on not in self._made:
             self._made[runs_on] = PATHFINDERS[runs_on](self.location)
         return self._made[runs_on]
+
+    @cached_property
+    def streets(self) -> RoadPaths:
+        """The roads for laying tracks in. Tracks go both ways, even in a one-way street."""
+        return RoadPaths(replace(self.location, roads=[replace(road, one_way=False) for road in self.location.roads]))
+
+    @cached_property
+    def buildings(self) -> Buildings:
+        return Buildings(self.location)
+
+    def tracks(self, network: Network) -> TrackPaths:
+        key = repr((network.tracks, [stop for stop in network.stops if stop.station or network.tracks]))
+        if key not in self._tracks:
+            self._tracks[key] = TrackPaths(network, self.buildings, self.streets)
+            if len(self._tracks) > VERSIONS_REMEMBERED:
+                self._tracks.popitem(last=False)
+        return self._tracks[key]
+
+    def on(self, mode: Mode, network: Network):
+        return self.tracks(network).for_mode(mode) if mode.runs_on == "tracks" else self[mode.runs_on]
 
 
 def trace_network(network: Network, pathfinders: Pathfinders, rules=make_rules()) -> list[Line]:
@@ -121,8 +149,12 @@ def trace(route: Route, network: Network, pathfinders: Pathfinders, rules=make_r
         # The way back visits everything in reverse, but finds its own way because of
         # one-way streets.
         reverse = [] if route.shape == LOOP else [(end, start, points[::-1]) for start, end, points in reversed(pairs)]
-        finder = pathfinders[mode.runs_on]
-        lines.append(Line(route, mode, vehicle, _one_way(pairs, network, pace, finder), _one_way(reverse, network, pace, finder)))
+        finder, problem = pathfinders.on(mode, network), ""
+        try:
+            out, back = _one_way(pairs, network, pace, finder), _one_way(reverse, network, pace, finder)
+        except NoWay as reason:
+            out, back, problem = [], [], str(reason)
+        lines.append(Line(route, mode, vehicle, out, back, finder, problem=problem))
     make_timetables(lines, rules)
     return lines
 

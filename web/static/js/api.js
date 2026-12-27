@@ -20,7 +20,7 @@ const send = (method, address, data) => request(address, {
 const post = (address, data) => send("POST", address, data);
 
 // Must match VERSION in web/server.py. See start() in main.js.
-export const VERSION = 15;
+export const VERSION = 16;
 
 export const getSettings = () => request("/api/settings");
 export const getSavedLocations = () => request("/api/locations");

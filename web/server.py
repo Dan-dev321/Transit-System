@@ -17,17 +17,17 @@ from transit.demand_report import describe_zone, summarise
 from transit.lines import Pathfinders, trace_network
 from transit.live_plan import DAY, LivePlan
 from transit.location import FORMAT
-from transit.modes import MODES
-from transit.network import Network, find_mistakes, match_partners, move_stop, stop_at, tidy
+from transit.network import STREET, Network, find_mistakes, match_partners, move_stop, station_at, stop_at, tidy
 from transit.network_report import describe_network
 from transit.passengers import count_passengers
 from transit.passengers_report import describe_passengers
+from transit.tracks import onto_streets
 from transit.vehicles import usual_garage
 from web.worlds import Worlds
 
 # Must match VERSION in static/js/api.js. If an old copy of this server is still running
 # after an update, the page notices the difference and says so.
-VERSION = 15
+VERSION = 16
 
 MOST_SECONDS = DAY       # the furthest the live world can move in one request
 
@@ -173,9 +173,11 @@ def create_app(locations_folder=storage.LOCATIONS_FOLDER) -> Flask:
 
     def save_and_describe(location_id, network_id, network):
         before = storage.load_network(location_id, network_id, locations_folder)
-        network = tidy(match_partners(network, before))
+        finders = pathfinders(location_id)
+        network = onto_streets(tidy(match_partners(network, before)), finders.streets)
         network.settings = rulebook.without_defaults(network.settings)
-        description = describe_network(network, pathfinders(location_id), current_rules(location_id, network))
+        description = describe_network(network, finders, current_rules(location_id, network))
+        _check_every_way(description, before, finders)
         storage.save_network(location_id, network_id, network, locations_folder)
         return jsonify(description)
 
@@ -220,7 +222,7 @@ def create_app(locations_folder=storage.LOCATIONS_FOLDER) -> Flask:
         lines = trace_network(network, finders, rules)
         result = count_passengers(demand, network, lines, finders.location, rules)
         return jsonify(network={"stops": network.stops},
-                       **describe_passengers(result, demand, network, lines, finders, rules))
+                       **describe_passengers(result, demand, network, lines, rules))
 
     # ------------------------------------------------ the live world
 
@@ -265,7 +267,10 @@ def create_app(locations_folder=storage.LOCATIONS_FOLDER) -> Flask:
         network = storage.load_network(location_id, network_id, locations_folder)
         finders = pathfinders(location_id)
         point = _read_point()
-        stop = stop_at(network, finders.location, point, finders[_read_mode().runs_on].nearest(point))
+        kind = _read_body().get("station")
+        if kind:                    # the kind of track that is being laid there
+            return jsonify(station_at(network, finders.location, finders["roads"].nearest(point) if kind == STREET else point))
+        stop = stop_at(network, finders.location, point, finders["roads"].nearest(point))
         return jsonify(stop)
 
     @app.post("/api/locations/<location_id>/networks/<network_id>/move-stop")
@@ -274,8 +279,11 @@ def create_app(locations_folder=storage.LOCATIONS_FOLDER) -> Flask:
         stop_id = _read_body().get("stop")
         if stop_id not in {stop.id for stop in network.stops}:
             raise BadRequest("That stop is not in this network.")
-        on_road = pathfinders(location_id)[_read_mode().runs_on].nearest(_read_point())
-        return save_and_describe(location_id, network_id, move_stop(network, stop_id, on_road))
+        point = _read_point()
+        in_street = any(track.kind == STREET and stop_id in (track.start, track.end) for track in network.tracks)
+        if in_street or not network.stop(stop_id).station:          # other stations can be anywhere
+            point = pathfinders(location_id)["roads"].nearest(point)
+        return save_and_describe(location_id, network_id, move_stop(network, stop_id, point))
 
     # ------------------------------------------------ errors
 
@@ -320,11 +328,15 @@ def _read_body() -> dict:
     return body
 
 
-def _read_mode():
-    mode = MODES.get(_read_body().get("mode", "bus"))
-    if not mode:
-        raise BadRequest("That kind of transport is not known.")
-    return mode
+def _check_every_way(description: dict, before: Network, finders: Pathfinders) -> None:
+    """Refuse a change that would leave a line without a track to follow."""
+    broken = {line["route"]: line["problem"] for line in description["lines"] if line["problem"]}
+    if broken:
+        # Downloading a location again can block a track, and it must still be possible to mend that.
+        already = {line["route"] for line in describe_network(before, finders)["lines"] if line["problem"]}
+        for route in broken.keys() - already:
+            name = next(r["name"] for r in description["network"]["routes"] if r["id"] == route)
+            raise BadRequest(f"{name} couldn't run like that. {broken[route]}")
 
 
 def _read_point() -> tuple[float, float]:

@@ -7,7 +7,7 @@
 import * as api from "./api.js";
 import { showStatus } from "./ui.js";
 
-// `answer` is the last one from the server: { network, lines, real_stops, modes }.
+// `answer` is the last one from the server: { network, lines, tracks, building_cost, real_stops, modes }.
 export const plan = { locationId: null, id: null, answer: null, all: [], canUndo: false };
 
 let history = [];           // earlier versions of the network, for Undo
@@ -27,6 +27,10 @@ export const network = () => plan.answer.network;
 export const routeCalled = (id, within = network()) => within.routes.find((route) => route.id === id);
 export const stopCalled = (id, within = network()) => within.stops.find((stop) => stop.id === id);
 export const vehicleCalled = (id, within = network()) => within.garage.find((vehicle) => vehicle.id === id);
+export const modeOf = ({ mode }) => plan.answer.modes.find(({ id }) => id === mode);
+// Trams and trains need tracks. Everything on one route runs on the same thing.
+export const usesTracks = (route) => modeOf(vehicleCalled(route.shifts[0].vehicle)).runs_on === "tracks";
+export const vehiclesFor = (route) => network().garage.filter((vehicle) => (modeOf(vehicle).runs_on === "tracks") === usesTracks(route));
 export const lineOf = (id) => plan.answer.lines.find(({ route }) => route === id);
 export const routesAt = (stopId) => network().routes.filter((route) => route.stops.includes(stopId));
 

@@ -9,6 +9,7 @@ import { addLiveLayer, vehicleAt } from "./live-map.js";
 import { setUsualGarage } from "./garage.js";
 import * as locations from "./locations.js";
 import * as map from "./map.js";
+import * as tracks from "./tracks.js";
 import { addNetworkLayers, clearNetwork, drawNetwork, onNetworkPointer } from "./network-map.js";
 import { onPlanChange, plan } from "./plan.js";
 import "./plan-list.js";
@@ -24,6 +25,7 @@ import * as watch from "./watch.js";
 
 function drawMap() {
   if (!plan.answer) clearNetwork();
+  else if (tracks.isLaying()) drawNetwork(plan.answer, { laying: tracks.chosen(), stop: tracks.chosen().station });
   else if (isEditing()) drawNetwork(plan.answer, { editing: editor.editedRoute(), stop: editor.chosenStop() });
   else drawNetwork(plan.answer, { highlighted: watch.chosen("route"), stop: watch.chosen("stop") });
 }
@@ -37,6 +39,7 @@ onScreenChange((now, before) => {
   if (now.choosing) set3D(false);           // the world map is flat
 });
 editor.onSelect(drawMap);
+tracks.onChange(drawMap);
 watch.onSelect(drawMap);
 watch.onEditRoute(editor.edit);
 
@@ -45,12 +48,17 @@ onNetworkPointer({
   isVehicle: (pixel) => vehicleAt(pixel) !== null,
   click(what, point, pixel) {
     if (!plan.answer) return;
-    if (isEditing()) editor.click(what, point);
+    if (tracks.isLaying()) tracks.click(what);
+    else if (isEditing()) editor.click(what, point);
     else if (isPlanningEvents()) events.click(point);
     else watch.click(what, vehicleAt(pixel));
   },
   drop(what, point) {
-    if (plan.answer) editor.drop(what, point);
+    if (plan.answer) (tracks.isLaying() ? tracks : editor).drop(what, point);
+  },
+  isLaying: tracks.isLaying,
+  doubleClick(point) {
+    if (plan.answer) tracks.doubleClick(point);
   },
 });
 

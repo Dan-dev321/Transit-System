@@ -3,7 +3,7 @@
 // A route has a list of shifts. Each is some vehicles of one type, set either by how many there
 // are or by how often they run. The server works out the other one (transit/lines.py).
 
-import { lineOf, network, vehicleCalled } from "./plan.js";
+import { lineOf, modeOf, vehicleCalled, vehiclesFor } from "./plan.js";
 import { binButton, clock, count, inputBox, minutesOf, smallButton, textSpan } from "./ui.js";
 
 const DAY = 24 * 60;
@@ -16,7 +16,7 @@ export function timetable(route, change) {
     note("Set how many run, or how many minutes apart. The other is worked out for you."),
     picture(route, worked),
     ...route.shifts.map((shift, i) => row(route, shift, worked(i), i, change)),
-    smallButton("Add more buses", () => change(addShift)),
+    smallButton(`Add more ${modeOf(vehicleCalled(route.shifts[0].vehicle)).vehicles}`, () => change(addShift)),
     note(line.departures ? `${count(line.departures, "departure")} a day, using up to ${count(line.vehicles, "vehicle")}. ${
       line.kinds.map((kind) => `A round trip by ${vehicleCalled(kind.vehicle).name} takes ${Math.round(kind.round_trip_min)} minutes with breaks.`).join(" ")}` : ""),
   ];
@@ -35,7 +35,7 @@ function row(route, shift, worked, i, change) {
   const choice = document.createElement("select");
   choice.id = `shift-${i}-vehicle`;
   choice.setAttribute("aria-label", `Vehicle ${i + 1}`);
-  choice.append(...network().garage.map(({ id, name }) =>
+  choice.append(...vehiclesFor(route).map(({ id, name }) =>
     Object.assign(document.createElement("option"), { value: id, textContent: name, selected: id === shift.vehicle })));
   choice.addEventListener("change", () => edit({ vehicle: choice.value }));
   const top = document.createElement("div");
@@ -70,7 +70,7 @@ function row(route, shift, worked, i, change) {
 // Extra vehicles for the morning rush, of a type the route doesn't use yet if there is one.
 function addShift(route) {
   const used = new Set(route.shifts.map(({ vehicle }) => vehicle));
-  const { garage } = network(), small = garage.filter(({ id }) => !used.has(id)).sort((a, b) => a.seats - b.seats)[0];
+  const small = vehiclesFor(route).filter(({ id }) => !used.has(id)).sort((a, b) => a.seats - b.seats)[0];
   route.shifts.push({ vehicle: small?.id ?? route.shifts[0].vehicle, start: 7 * 60, end: 9 * 60 + 30, count: 2, every: null });
 }
 

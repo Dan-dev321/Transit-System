@@ -133,7 +133,7 @@ def _direction(point, centre) -> str:
 
 def distances_between(zones: list[Zone], centre) -> np.ndarray:
     """Straight-line distance in metres from every zone to every other."""
-    positions = np.array([to_metres((zone.lat, zone.lon), centre) for zone in zones])
+    positions = np.array([to_metres((zone.lat, zone.lon), centre) for zone in zones]).reshape(-1, 2)
     apart = np.linalg.norm(positions[:, None] - positions[None, :], axis=2)
     # A trip within one square still covers some ground.
     return np.maximum(apart, SQUARE_M / 2)

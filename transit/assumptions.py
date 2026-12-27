@@ -99,6 +99,16 @@ SHORTEST_BREAK_MIN = 5
 DRIVER_COST = 45                # for each hour a vehicle is on the road, with other staff
 FUEL_PRICE = 1.70               # a litre
 CAR_LITRES_PER_100KM = 7
+POWER_PRICE = 0.20              # a kWh
+
+# Building tracks, in millions of euros. Whole projects are usually reported as one price for each
+# kilometre. Outside the US, underground lines average about $215 million a km with their stations
+# (Eno Center for Transportation), which these add up to with a station roughly every kilometre.
+STREET_TRACK_PRICE = 30         # a km
+TRACK_PRICE = 20
+TUNNEL_PRICE = 110
+STATION_PRICE = 2
+UNDERGROUND_STATION_PRICE = 80
 
 # What people would pay to save an hour. It turns prices into minutes.
 VALUE_OF_TIME = 10

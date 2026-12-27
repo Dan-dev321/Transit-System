@@ -44,7 +44,7 @@ let view = null;            // "places", "demand" or "network"
 // Sources that belong to one view, and are hidden in the others.
 const ONLY_IN = {
   demand: ["density", "trips", "connections", "gateways"],
-  network: ["routes", "route-legs", "detours", "real-stops", "network-stops", "dragging", "events", "walking", "road-loads", "stop-loads"],
+  network: ["tracks", "track-points", "obstacles", "routes", "route-legs", "detours", "real-stops", "network-stops", "dragging", "events", "walking", "road-loads", "stop-loads"],
 };
 // Layers that would get in the way of a view.
 const HIDDEN_IN = {

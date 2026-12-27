@@ -12,7 +12,8 @@ The project is being built in stages:
    - **Watch, Edit, Settings and the Garage** (done): look without changing anything, or edit without the figures
    - **Live world** (done): buses and passengers moving, day after day, while you make changes
    - **Events** (done): weekends, holidays, and matches that fill the town
-   - **3D** (done): a tilting map with solid buildings and bus models
+   - **3D** (done): a tilting map with solid buildings and models of the vehicles
+   - **Trams, overground and underground** (done): lay tracks along streets, over fields or in tunnels
 4. Sandbox mode: compare plans side by side
 5. Game mode: a budget that runs on from day to day, and goals
 
@@ -42,7 +43,7 @@ The bar at the top holds everything you always need: what you are doing (eye, pe
 | `data/locations/` | One JSON file for each saved location, with its networks, settings and events in folders beside it |
 | `tests/` | Run with `pip install -r requirements-dev.txt`, then `python -m pytest` |
 | `tools/` | Scripts you run by hand |
-| `docs/` | [How stage 1 works](docs/stage-1-location-data.md), [how stage 2 works](docs/stage-2-demand.md), how stage 3 works ([routes](docs/stage-3-network.md), [passengers](docs/stage-3-passengers.md), [settings and screens](docs/stage-3-settings.md), [the live world](docs/stage-3-live-world.md), [events](docs/stage-3-events.md), [3D](docs/stage-3-3d.md)), and [using live OpenStreetMap data](docs/openstreetmap.md) |
+| `docs/` | [How stage 1 works](docs/stage-1-location-data.md), [how stage 2 works](docs/stage-2-demand.md), how stage 3 works ([routes](docs/stage-3-network.md), [passengers](docs/stage-3-passengers.md), [settings and screens](docs/stage-3-settings.md), [the live world](docs/stage-3-live-world.md), [events](docs/stage-3-events.md), [3D](docs/stage-3-3d.md), [trams and trains](docs/stage-3-tracks.md)), and [using live OpenStreetMap data](docs/openstreetmap.md) |
 
 ## Credits
 

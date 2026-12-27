@@ -94,14 +94,15 @@ If a round trip takes 50 minutes and a bus leaves every 15, you need 50 ÷ 15 = 
 
 This is why running a route twice as often costs about twice as much, and why shortening a route slightly can sometimes save a whole bus.
 
-## Adding trams, a tube or an overground
+## Adding another kind of transport
+
+[Trams and trains](stage-3-tracks.md) were added in this way. For another, such as a ferry:
 
 1. Describe it in `modes.py`: what it `runs_on`, and whether traffic slows it down.
 2. Add at least one model of it to `usual_garage` in `vehicles.py`: its size, speed and costs.
-3. If it doesn't run on `"roads"`, write a class with the same methods as `RoadPaths` and add it to `PATHFINDERS` in `lines.py`. A tube could simply go straight between its stops.
-4. Let the Garage add vehicles of that kind, in `web/static/js/garage.js`. Routes can then choose it like any other vehicle.
+3. If it doesn't run on roads or tracks, write a class with the same methods as `RoadPaths` and add it to `PATHFINDERS` in `lines.py`.
 
-Stops, sharing, timetables and drawing already work with any mode. `test_a_new_mode_only_needs_a_description_and_a_pathfinder` adds a pretend tube line that shares a stop with a bus.
+Stops, sharing, timetables and drawing already work with any mode. `test_a_new_mode_only_needs_a_description_and_a_pathfinder` adds a pretend one that shares a stop with a bus.
 
 ## Things it doesn't do yet
 

@@ -9,7 +9,7 @@ from pathlib import Path
 from transit.calendar import Calendar, read_calendar
 from transit.coming_and_going import MOST_PERCENT, Settings
 from transit.location import Location, Neighbourhood, Place, Road, Scenery, Stop
-from transit.network import Detour, Network, NetworkStop, Route, Shift
+from transit.network import Detour, Network, NetworkStop, Route, Shift, Track
 from transit.settings import BY_ID
 from transit.vehicles import VehicleType, usual_garage
 
@@ -169,7 +169,7 @@ def read_network(data: dict) -> Network:
                                "shifts": [Shift(**shift) for shift in route["shifts"]]}))
     garage = [VehicleType(**vehicle) for vehicle in data["garage"]] if "garage" in data else usual_garage()
     return Network(data["name"], [NetworkStop(**stop) for stop in data["stops"]], routes, garage,
-                   dict(data.get("settings", {})))
+                   dict(data.get("settings", {})), [Track(**track) for track in data.get("tracks", [])])
 
 
 def _with_shifts(route: dict) -> dict:
