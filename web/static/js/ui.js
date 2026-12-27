@@ -1,5 +1,7 @@
 // Small helpers shared by the parts of the panel.
 
+import { symbol } from "./symbols.js";
+
 export const byId = (id) => document.getElementById(id);
 export const inKm = (metres) => `${(metres / 1000).toFixed(1)} km`;
 
@@ -10,6 +12,8 @@ export function roughly(number) {
 }
 
 export const euros = (value, decimals = 0) => `€${value.toLocaleString(undefined, { minimumFractionDigits: decimals, maximumFractionDigits: decimals })}`;
+// Money that can go either way, with a real minus sign.
+export const balance = (value) => `${value < 0 ? "−" : ""}${euros(Math.abs(value))}`;
 export const km = (metres) => `${(metres / 1000).toFixed(1)} km`;
 export const count = (number, word) => `${number.toLocaleString()} ${word}${number === 1 ? "" : "s"}`;
 
@@ -36,6 +40,52 @@ export function smallButton(text, action) {
   const button = Object.assign(document.createElement("button"), { type: "button", textContent: text });
   button.addEventListener("click", action);
   return button;
+}
+
+// A button for removing something. With `text`, there are words beside the bin.
+export function binButton(label, action, text = "") {
+  const button = smallButton(text, action);
+  button.className = `${text ? "" : "icon "}bin`;
+  button.title = label;
+  button.setAttribute("aria-label", label);
+  button.prepend(symbol("bin"));
+  return button;
+}
+
+// The most important figures, large and side by side: tiles([["412", "passengers"]]).
+export const tiles = (rows) => rows.map(([value, label]) => {
+  const tile = document.createElement("p");
+  tile.append(Object.assign(document.createElement("strong"), { textContent: value }), textSpan(label));
+  return tile;
+});
+
+// A bar for each hour of the day. `describe(value, hour)` is shown when pointing at one. With
+// `full`, a line shows where that is.
+export function hourBars(values, { color, describe, full = 0 }) {
+  const top = Math.max(...values, full * 1.15, 1), chart = document.createElement("div");
+  chart.className = "hour-bars";
+  const bars = document.createElement("div");
+  bars.append(...values.map((value, hour) => {
+    const bar = document.createElement("div"), fill = document.createElement("i");
+    bar.title = `${clock(hour * 60)} to ${clock(hour * 60 + 60)}: ${describe(value, hour)}`;
+    fill.style.cssText = `height: ${100 * value / top}%; background: ${color}`;
+    bar.append(fill);
+    return bar;
+  }));
+  if (full) {
+    const line = Object.assign(textSpan(`Full at ${full}`), { className: "full" });
+    line.style.bottom = `${100 * full / top}%`;
+    bars.append(line);
+  }
+  const labels = document.createElement("div");
+  labels.className = "hour-labels";
+  labels.setAttribute("aria-hidden", "true");
+  labels.append(...["00:00", "06:00", "12:00", "18:00", "24:00"].map(textSpan));
+  const busiest = values.indexOf(Math.max(...values));
+  chart.setAttribute("role", "img");
+  chart.setAttribute("aria-label", `Busiest at ${clock(busiest * 60)}: ${describe(values[busiest], busiest)}`);
+  chart.append(bars, labels);
+  return chart;
 }
 
 // A route's name in its colour. With an action, it is a button.

@@ -2,12 +2,13 @@
 
 ## Settings
 
-Press **Settings**. There are three pages.
+Press the gear. Most people only need a few settings, so each page adds to the one before.
 
 | Page | What's on it |
 |---|---|
-| Custom | The few you will change most, such as the ticket price and traffic |
-| Advanced | Everything, in dropdowns: prices, costs, willingness, demand, driving, patience and visuals |
+| Everyday | Ticket price, willingness, how much people go out, and traffic |
+| Advanced | Dropdowns for prices, running costs, visitors and commuters, and visuals |
+| Every setting | A wide panel with everything, and a search box |
 | Garage | The vehicles routes can use: seats, speed, fuel and costs |
 
 Anything you change is marked in yellow, with a **Reset** beside it.
@@ -32,13 +33,13 @@ The garage belongs to a plan too.
 
 `make_rules` returns one object, so the rest of the code just writes `rules.fare` or `rules.traffic`. Only changed numbers are saved. If a better default is found later, everyone who hadn't touched that setting gets it.
 
-The page builds itself from the list in `settings.py`. To add a setting, add it there and use it: the page doesn't need changing.
+The page builds itself from the list in `settings.py`. To add a setting, add it there and use it: the page doesn't need changing. `page=` says which is the simplest page to show it on. If you leave it out, it only appears under **Every setting**.
 
 ### Visuals and speed
 
 The last dropdown is about drawing, not the simulation. If the map feels slow, choose **Balanced** or **Fastest**. On a high-resolution screen, reducing the sharpness helps most, because it cuts the number of pixels to a quarter. These choices live in `visuals.js` and are kept in your browser. They never change the results. The side of the road that buses drive on in 3D is here too.
 
-### Be careful with the advanced page
+### Be careful with the ones about choices
 
 The settings marked `fitted=True` were matched to Kilkenny's real buses. If you change one, a warning appears, because the passenger numbers no longer have anything real behind them.
 
@@ -50,7 +51,8 @@ The settings marked `fitted=True` were matched to Kilkenny's real buses. If you 
 |---|---|
 | `screen.js` | Which mode, drawer and map view are showing |
 | `plan.js` | The open network, and every change to it |
-| `watch.js` | Watch mode |
+| `watch.js` | Watch mode, and the card for a route |
+| `symbols.js`, `ui.js` | The symbols on buttons, and small pieces that several files use, such as the bars for each hour |
 | `editor.js`, `timetable.js` | Edit mode, and the card for a route's times |
 | `live.js`, `live-map.js` | The [live world](stage-3-live-world.md): its clock, and drawing what moves |
 | `results.js`, `settings.js`, `garage.js`, `demand.js`, `buildings.js` | One drawer each |

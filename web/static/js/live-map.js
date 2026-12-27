@@ -119,7 +119,7 @@ function drawModels(places) {
 
 // How full it is, with a frame if it is the chosen one.
 function labelVehicle({ id, hop, on, restsUntil }, x, y) {
-  const text = restsUntil ? `Leaves ${live.timeOfDay(restsUntil)}` : `${on}/${hop.capacity}`;
+  const text = restsUntil && !on ? `Leaves ${live.timeOfDay(restsUntil)}` : `${on}/${hop.capacity}`;
   if (id === selected) {
     pen.font = '700 12px "Overpass"';
     const width = pen.measureText(text).width + 18;
@@ -140,7 +140,7 @@ function drawDot({ x, y }, { id, hop }) {
 
 // A bus from the side, wide enough for its numbers.
 function drawPicture({ x, y }, { id, hop, on, restsUntil }) {
-  const text = restsUntil ? "Break" : `${on}/${hop.capacity}`;
+  const text = restsUntil && !on ? "Break" : `${on}/${hop.capacity}`;
   pen.font = '700 12px "Overpass"';
   const width = Math.max(40, pen.measureText(text).width + 14), left = x - width / 2, top = y - 12;
   pen.fillStyle = INK;

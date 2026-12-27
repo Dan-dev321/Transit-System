@@ -1,10 +1,11 @@
 """Tests for the live world."""
 import copy
 import random
+from dataclasses import replace
 
 import pytest
 
-from tests.test_demand import place
+from tests.test_demand import homes, make_town, place
 from tests.test_network import COLORS, grid, network_of, route, stop
 from tests.test_passengers import town_with_buses
 from transit import storage
@@ -12,7 +13,8 @@ from transit.coming_and_going import Settings
 from transit.demand import count_people, work_out_demand
 from transit.lines import Pathfinders, make_timetable, trace
 from transit.live_plan import DAY, LivePlan
-from transit.network import LOOP, Network, Period, Route, tidy
+from transit.location import Road
+from transit.network import LOOP, Network, NetworkStop, Period, Route, tidy
 from transit.network_report import leg_points
 from transit.passengers import count_passengers
 from transit.settings import make_rules
@@ -141,22 +143,67 @@ def test_spare_buses_go_home_when_there_is_less_to_do():
     assert len(world.vehicles) <= world.plan.schedules["1"].line.timetable.vehicles < before
 
 
-def test_nobody_is_left_on_a_parked_bus():
-    for shape in (LOOP, "there_and_back"):
-        town, network = town_with_buses(every=40, shape=shape)
-        busy(town)
-        world = world_for(town, network)
-        world.film, seen = Film(), 0
-        while world.clock < 12 * HOUR:
-            world.advance(world.clock + 5 * MINUTE)
-            for resting in world.resting.values():
-                seen += len(resting)
-                assert all(not vehicle.on_board for vehicle in resting)
-        assert seen and world.film.rests
-        # What the page shows after the last stop has to be empty too.
-        ends = world.plan.schedules["1"].out.stops[-1]
-        assert all(hop["staying_on"] == 0 for hop in world.film.hops if hop["to"] == ends)
-        assert any(hop["on_board"] for hop in world.film.hops)
+def test_everyone_gets_off_at_the_end_of_the_line():
+    town, network = town_with_buses(every=40)
+    busy(town)
+    world = world_for(town, network)
+    world.film, seen = Film(), 0
+    while world.clock < 12 * HOUR:
+        world.advance(world.clock + 5 * MINUTE)
+        for resting in world.resting.values():
+            seen += len(resting)
+            assert all(not vehicle.on_board for vehicle in resting)
+    assert seen and world.film.rests
+    # What the page shows after the last stop has to be empty too.
+    ends = world.plan.schedules["1"].out.stops[-1]
+    assert all(hop["staying_on"] == 0 for hop in world.film.hops if hop["to"] == ends)
+    assert any(hop["on_board"] for hop in world.film.hops)
+
+
+def loop_of_four(every=20):
+    """Homes by the last stop and shops by the second, so people ride past the first stop."""
+    corners = [(52.640, -7.250), (52.640, -7.235), (52.650, -7.235), (52.650, -7.250)]
+    town = make_town(
+        neighbourhoods=[replace(homes("Homes", 52.650, 1500), lon=-7.250)],
+        places=[place("shop", "shop=mall", *corners[1], size=150)],
+        roads=[Road(i, (i + 1) % 4, [corners[i], corners[(i + 1) % 4]], 1000, "secondary", 50, True, f"Side {i}") for i in range(4)])
+    stops = [NetworkStop(name, name, *corner) for name, corner in zip("abcd", corners)]
+    return town, network_of(*stops, routes=[route("1", list("abcd"), shape=LOOP, every=every)])
+
+
+def test_people_stay_on_a_loop_past_its_first_stop():
+    town, network = loop_of_four()
+    world = world_for(town, network)
+    world.film = Film()
+    world.advance(20 * HOUR)
+    through = [hop for hop in world.film.hops if hop["to"] == "a" and hop["staying_on"]]
+    assert len(through) > 10
+    # They are the same people when it sets off again, not a new crowd from the stop.
+    after = {hop["leaves"]: hop for hop in world.film.hops if hop["vehicle"] == through[0]["vehicle"]}
+    following = after[min(time for time in after if time > through[0]["leaves"])]
+    assert following["to"] == "b" and following["on_board"] >= through[0]["staying_on"]
+    assert world.today.boardings < world.today.journeys * 1.05
+
+
+def test_nobody_is_trapped_on_a_loop():
+    town, network = loop_of_four()
+    world = world_for(town, network)
+    world.advance(12 * HOUR)
+    changed = copy.deepcopy(network)
+    changed.routes[0].stops = ["a", "c", "d"]
+    world.change_plan(plan_for(town, tidy(changed)))
+    world.advance(17 * HOUR)
+    world.change_plan(plan_for(town, network))
+    world.advance(29.5 * HOUR)                  # half past five the next morning, when nothing runs
+    assert not world.vehicles
+
+
+def test_the_forecast_counts_the_break_on_a_loop():
+    town, network = loop_of_four()
+    waits = []
+    for shortest in (0, 25):
+        waits.append(plan_for(town, network, shortest_break=shortest, break_share=0).choices(12).journeys.time[3, 1])
+    assert waits[1] > waits[0]
 
 
 def test_people_going_round_a_loop_only_pay_once():

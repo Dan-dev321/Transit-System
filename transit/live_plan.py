@@ -14,7 +14,7 @@ from transit.calendar import Calendar
 from transit.day_types import LEISURE_TRIPS, SHOPPING
 from transit.demand import Demand
 from transit.event_travel import EventTravel
-from transit.lines import BREAK_SHARE, Leg, Line, Pathfinders
+from transit.lines import Leg, Line, Pathfinders, break_after
 from transit.network import Network
 from transit.passengers import Forecast, departures_in_hour
 
@@ -103,7 +103,7 @@ class LivePlan:
         self.trips.append(out)
         back = None
         if line.back:
-            wait = max(self.rules.shortest_break, BREAK_SHARE * timetable.minutes_out) * 60
+            wait = break_after(timetable.minutes_out, self.rules) * 60
             back = Trip(line, True, len(self.trips), [line.back[0].start] + [leg.end for leg in line.back], line.back,
                         out.planned[-1] + wait)
             self.trips.append(back)

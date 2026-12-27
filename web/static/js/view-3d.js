@@ -2,7 +2,7 @@
 // are models.
 
 import { maplibreMap as map, setTilted } from "./map.js";
-import { showStatus } from "./ui.js";
+import { byId, showStatus } from "./ui.js";
 
 const TILT = 55, CLOSE_ENOUGH = 15;
 let on = false, hasExplained = false;
@@ -11,16 +11,8 @@ let buses = null;               // the module that draws the buses, once it has 
 export const is3D = () => on;
 export const buses3D = () => (on ? buses : null);
 
-const button = Object.assign(document.createElement("button"), { type: "button", id: "view-3d", textContent: "3D" });
-button.title = "Tilt the map";
-button.setAttribute("aria-pressed", false);
+const button = byId("view-3d");
 button.addEventListener("click", () => set3D(!on));
-
-// The map's own buttons sit together, so join them.
-const holder = document.createElement("div");
-holder.className = "maplibregl-ctrl maplibregl-ctrl-group";
-holder.append(button);
-map.addControl({ onAdd: () => holder, onRemove: () => holder.remove() });
 
 export async function set3D(wanted) {
   if (wanted === on) return;

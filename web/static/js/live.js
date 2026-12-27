@@ -6,7 +6,8 @@
 
 import * as api from "./api.js";
 import { onPlanChange, plan } from "./plan.js";
-import { byId, clock as asClock, showStatus } from "./ui.js";
+import { symbol } from "./symbols.js";
+import { balance, byId, clock as asClock, showStatus } from "./ui.js";
 import { visuals } from "./visuals.js";
 
 const DAY = 24 * 60 * 60;
@@ -24,7 +25,7 @@ let shapes = [];            // the stretches of road, each { points, along }
 let events = [];            // things still to happen on the screen, in order: { at, happen }
 const vehicles = new Map(); // id -> its hops, each from one stop to the next
 const queues = new Map();   // stop id -> Map of the routes wanted ("r1" or "r1,r2") -> people
-const rests = new Map();    // vehicle id -> when it leaves again
+const rests = new Map();    // vehicle id -> { until, on }: when it leaves again, and who is still on board
 const leftBehind = new Map();   // stop id -> when somebody last couldn't get on
 let today = null, days = [], reports = [], week = [];
 
@@ -124,7 +125,7 @@ function addFilm(film) {
   }
   const added = [
     ...film.queues.map(([at, stop, wants, people]) => ({ at, happen: () => setWaiting(stop, wants, people) })),
-    ...film.rests.map(([at, vehicle, until]) => ({ at, happen: () => rests.set(vehicle, until) })),
+    ...film.rests.map(([at, vehicle, until, on]) => ({ at, happen: () => rests.set(vehicle, { until, on }) })),
     ...film.turned_away.map(([at, stop]) => ({ at, happen: () => leftBehind.set(stop, at) })),
     ...film.gone.map(([at, vehicle]) => ({ at, happen: () => { vehicles.delete(vehicle); rests.delete(vehicle); } })),
     { at: film.clock, happen: () => { ({ today, days, reports, week } = film); } },
@@ -194,8 +195,8 @@ export function whereIs(id) {
   if (i < 1) i = 1;
   const a = points[i - 1], b = points[i] ?? a;
   const part = (share - along[i - 1]) / ((along[i] - along[i - 1]) || 1);
-  const isStopped = share === 1, until = isStopped ? rests.get(id) : undefined;
-  return { id, hop, isStopped, on: isStopped ? hop.staying_on : hop.on_board, restsUntil: until > time ? until : null, from: a, to: b, lat: a[0] + (b[0] - a[0]) * part, lon: a[1] + (b[1] - a[1]) * part };
+  const isStopped = share === 1, rest = isStopped && rests.get(id)?.until > time ? rests.get(id) : null;
+  return { id, hop, isStopped, on: rest ? rest.on : isStopped ? hop.staying_on : hop.on_board, restsUntil: rest?.until ?? null, from: a, to: b, lat: a[0] + (b[0] - a[0]) * part, lon: a[1] + (b[1] - a[1]) * part };
 }
 
 export const allVehicles = () => [...vehicles.keys()].map(whereIs).filter(Boolean);
@@ -207,12 +208,24 @@ export const timeOfDay = (when = time) => asClock(Math.floor(when % DAY / 60));
 function tick() {
   byId("day").textContent = worldOf && today ? `Day ${Math.floor(time / DAY) + 1} ${["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"][Math.floor(time / DAY) % 7]}` : "Starting…";
   byId("time").textContent = worldOf && today ? timeOfDay() : "";
-  byId("play").textContent = playing ? "Pause" : "Play";
-  for (const button of document.querySelectorAll("#speeds button")) {
-    button.setAttribute("aria-pressed", Number(button.value) === speed);
+  drawMoney();
+  if (byId("play").dataset.playing !== String(playing)) {         // don't replace it mid-click
+    byId("play").dataset.playing = playing;
+    byId("play").setAttribute("aria-label", playing ? "Pause" : "Play");
+    byId("play").replaceChildren(symbol(playing ? "pause" : "play"));
   }
   for (const listener of listeners) listener();
   needsPaint = true;
+}
+
+// Today's fares minus today's costs.
+function drawMoney() {
+  const money = byId("money");
+  money.hidden = !(worldOf && today);
+  if (money.hidden) return;
+  const profit = today.income - today.cost;
+  money.replaceChildren(Object.assign(document.createElement("strong"), { textContent: balance(profit), className: profit < 0 ? "loss" : "" }), " today");
+  money.title = `€${today.income.toLocaleString()} in fares, minus €${today.cost.toLocaleString()} in costs`;
 }
 
 function togglePlaying() {
@@ -222,13 +235,12 @@ function togglePlaying() {
 
 byId("play").addEventListener("click", togglePlaying);
 byId("skip").addEventListener("click", () => skip(60 * 60));
-for (const button of document.querySelectorAll("#speeds button")) {
-  button.addEventListener("click", () => {
-    speed = Number(button.value);
-    playing = true;
-    tick();
-  });
-}
+byId("speed").value = speed;
+byId("speed").addEventListener("change", ({ target }) => {
+  speed = Number(target.value);
+  playing = true;
+  tick();
+});
 document.addEventListener("keydown", (event) => {
   if (event.key !== " " || event.target.closest?.("input, select, button, summary")) return;
   event.preventDefault();

@@ -334,7 +334,7 @@ export function stopChoosing() {
 // Leave space around the circle for the sign at the top and the bar at the bottom.
 function roomForBars() {
   const { clientHeight } = map.getContainer();
-  return clientHeight < 500 ? 20 : { top: 84, bottom: 92, left: 30, right: 30 };
+  return clientHeight < 500 ? 20 : { top: 78, bottom: 88, left: 30, right: 30 };
 }
 
 export function onDemandClick(action) {

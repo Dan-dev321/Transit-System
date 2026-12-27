@@ -9,7 +9,7 @@ import {
 import * as results from "./results.js";
 import { isEditing, isOpen, onScreenChange, update } from "./screen.js";
 import { timetable } from "./timetable.js";
-import { badge, byId, clock, count, euros, inputBox, redraw, roughly, showStatus, smallButton, textSpan } from "./ui.js";
+import { badge, binButton, byId, clock, count, euros, inputBox, redraw, roughly, showStatus, smallButton, textSpan } from "./ui.js";
 
 const COLORS = ["#c2321f", "#1f6fb5", "#2c8a3d", "#8a3fa0", "#c96a00", "#0d8a8a", "#b0286f", "#6b5a2e"];
 
@@ -145,7 +145,7 @@ function drawStop() {
   const buttons = document.createElement("div");
   buttons.className = "row";
   if (position >= 0) {
-    buttons.append(smallButton("Remove from route", () => removeStop(position)));
+    buttons.append(binButton("Take this stop off the route", () => removeStop(position), "Take off route"));
     if (position === 0 && route.stops.length > 2 && route.shape !== "loop") {
       buttons.append(smallButton("Finish as a loop", () => changeRoute((r) => { r.shape = "loop"; })));
     }
@@ -177,9 +177,7 @@ function drawStopList(route) {
   list.append(...route.stops.map((id, i) => {
     const item = document.createElement("li");
     const name = smallButton(stopCalled(id).name, () => selectStop(id));
-    const remove = smallButton("×", () => removeStop(i));
-    remove.className = "remove";
-    remove.setAttribute("aria-label", `Remove ${name.textContent}`);
+    const remove = binButton(`Take ${name.textContent} off this route`, () => removeStop(i));
     item.append(name, ...routesAt(id).filter((other) => other.id !== editing).map((other) => badge(other)), remove);
     return item;
   }));

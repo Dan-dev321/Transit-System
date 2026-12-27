@@ -14,7 +14,7 @@ import { byId, euros, inputBox, redraw, showStatus, smallButton, textSpan } from
 let adjustable = [];        // every setting the server knows about
 let placeChanges = null;    // the numbers changed for this location: id -> value
 let locationName = "";
-let page = "custom";        // or "advanced" or "garage"
+let page = "everyday";      // or "advanced", "garage" or "everything"
 const opened = new Set();   // the dropdowns that are open on the Advanced page
 
 export const setAdjustable = (settings) => { adjustable = settings; };
@@ -46,54 +46,92 @@ function draw() {
   for (const button of document.querySelectorAll("#settings-page button")) {
     button.setAttribute("aria-pressed", button.value === page);
   }
-  byId("garage").hidden = page !== "garage";
-  byId("settings-lists").hidden = page === "garage";
-  byId("fitted-warning").hidden = page === "garage" || !adjustable.some(({ id, fitted }) => fitted && id in placeChanges);
-  if (page === "garage") return drawGarage();
+  const isGarage = page === "garage", isWide = page === "everything";
+  byId("garage").hidden = !isGarage;
+  byId("settings-lists").hidden = isGarage;
+  byId("settings-page").hidden = isWide;
+  byId("everything-top").hidden = !isWide;
+  byId("all-settings").hidden = isWide || isGarage;
+  byId("settings").classList.toggle("wide", isWide);
+  byId("fitted-warning").hidden = isGarage || !adjustable.some(({ id, fitted }) => fitted && id in placeChanges);
+  if (isGarage) return drawGarage();
 
   const list = byId("settings-rows"), flows = byId("flows-block");
   redraw(list, () => {
-    if (page === "custom") {
-      list.replaceChildren(...drawCustom());
-      list.after(flows);
-    } else {
-      list.after(flows);                    // keep it out of the way while the rest is replaced
-      list.replaceChildren(...drawAdvanced());
-      list.querySelector("[data-flows]").prepend(flows);
-    }
+    list.after(flows);                      // keep it out of the way while the rest is replaced
+    list.replaceChildren(...{ everyday: drawEveryday, advanced: drawAdvanced, everything: drawEverything }[page]());
+    flows.hidden = page === "everyday";
+    list.querySelector("[data-flows]")?.append(flows);
   });
+  find();
 }
 
 const changesTo = ({ belongs_to }) => (belongs_to === "plan" ? network().settings : placeChanges);
 const title = (text) => Object.assign(document.createElement("h2"), { textContent: text });
 
-function drawCustom() {
-  const rows = (belongsTo) => adjustable.filter((setting) => setting.belongs_to === belongsTo && !setting.advanced).map((setting) => row(setting));
+// The few that most people will want.
+function drawEveryday() {
+  const rows = (belongsTo) => adjustable.filter((setting) => setting.belongs_to === belongsTo && setting.page === "everyday").map(row);
   return [title(`Only for ${network().name}`), ...rows("plan"), title(`For every plan in ${locationName}`), ...rows("place")];
 }
 
-// A dropdown for each group, with everything in it.
+// Dropdowns for the parts that are most often changed: prices, costs, visitors and visuals.
 function drawAdvanced() {
-  const groups = [...new Set(adjustable.map(({ group }) => group))];
+  const groups = [...new Set(adjustable.filter((setting) => setting.page === "advanced").map(({ group }) => group))];
+  const visitors = dropdown("Visitors and commuters", "", []);
+  visitors.lastChild.dataset.flows = "";
   return [
     ...groups.map((group) => {
-      const settings = adjustable.filter((setting) => setting.group === group);
-      const changed = settings.filter((setting) => setting.id in changesTo(setting));
-      const content = settings.map((setting) => row(setting));
-      if (group === "Running costs") {
-        content.push(smallButton("Costs of each vehicle", () => {
-          page = "garage";
-          show();
-        }));
-      }
-      if (changed.length > 1) content.push(resetAll(changed));
-      const box = dropdown(group, changed.length ? `${changed.length} changed` : "", content);
-      if (group === "How many people travel") box.lastChild.dataset.flows = "";
-      return box;
+      const settings = adjustable.filter((setting) => setting.group === group && setting.page !== "everything");
+      const changed = changedIn(settings);
+      return dropdown(group, changed.length ? `${changed.length} changed` : "", contentOf(group, settings));
     }),
+    visitors,
     dropdown("Visuals and speed", "", visualRows(draw)),
   ];
 }
+
+// All of them at once, in columns.
+function drawEverything() {
+  const section = (name, content) => {
+    const box = document.createElement("section");
+    box.append(title(name), ...content);
+    return box;
+  };
+  const visitors = section("Visitors and commuters", []);
+  visitors.dataset.flows = "";
+  return [
+    ...[...new Set(adjustable.map(({ group }) => group))].map((group) =>
+      section(group, contentOf(group, adjustable.filter((setting) => setting.group === group)))),
+    visitors,
+    section("Visuals and speed", visualRows(draw)),
+  ];
+}
+
+const changedIn = (settings) => settings.filter((setting) => setting.id in changesTo(setting));
+
+function contentOf(group, settings) {
+  const content = settings.map(row), changed = changedIn(settings);
+  if (group === "Running costs") content.push(smallButton("Costs of each vehicle", () => open("garage")));
+  if (changed.length > 1) content.push(resetAll(changed));
+  return content;
+}
+
+// Hide whatever doesn't match the search box on the Everything page.
+function find() {
+  const wanted = page === "everything" ? byId("settings-search").value.trim().toLowerCase() : "";
+  for (const section of document.querySelectorAll("#settings-rows > section")) {
+    const inTitle = section.querySelector("h2").textContent.toLowerCase().includes(wanted);
+    let found = 0;
+    for (const box of section.querySelectorAll(".setting, fieldset")) {
+      if (box.id === "flows-block") continue;
+      box.hidden = !inTitle && !box.textContent.toLowerCase().includes(wanted);
+      found += !box.hidden;
+    }
+    section.hidden = !inTitle && !found;
+  }
+}
+byId("settings-search").addEventListener("input", find);
 
 function dropdown(name, note, content) {
   const box = document.createElement("details");
@@ -162,8 +200,8 @@ function row(setting) {
     note.append(`Changed. The usual value is ${usual}. `, reset);
     box.append(note);
   }
-  // On the Custom page, the headings already say this.
-  const whose = page === "advanced" ? (belongs_to === "plan" ? `Only for ${network().name}.` : `For every plan in ${locationName}.`) : "";
+  // On the Everyday page, the headings already say this.
+  const whose = page !== "everyday" ? (belongs_to === "plan" ? `Only for ${network().name}.` : `For every plan in ${locationName}.`) : "";
   if (hint || whose) box.append(Object.assign(document.createElement("p"), { className: "hint", textContent: `${hint} ${whose}`.trim() }));
   return box;
 }
@@ -183,11 +221,14 @@ function changePlace(values) {
   });
 }
 
-for (const button of document.querySelectorAll("#settings-page button")) {
-  button.addEventListener("click", () => {
-    page = button.value;
-    show();
-  });
+function open(wanted) {
+  page = wanted;
+  byId("settings").scrollTop = 0;
+  show();
 }
+
+for (const button of document.querySelectorAll("#settings-page button")) button.addEventListener("click", () => open(button.value));
+byId("all-settings").addEventListener("click", () => open("everything"));
+byId("less-settings").addEventListener("click", () => open("advanced"));
 onPlanChange(show);
 onScreenChange((now, before) => { if (now.drawer !== before.drawer) show(); });

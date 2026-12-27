@@ -66,7 +66,9 @@ Someone who can't get on waits for the next one, and gives up after two full bus
 
 ### The end of the line
 
-Everybody gets off. If they were going further round a loop, they wait there for the next one, without paying again. The bus takes its break, then leaves with the next departure. If the timetable needs fewer buses by then, it goes home.
+At the end of the line, everybody gets off. The bus takes its break, then leaves with the next departure. If the timetable needs fewer buses by then, it goes home.
+
+A loop has no end, so people going past its first stop stay in their seats during the break and carry on. The forecast counts that wait too, so a long break makes the loop less attractive. They only have to get off if their bus goes home, if another one leaves first, or if you change the route. They then wait for the next one, without paying again.
 
 ### 5. A film, a few seconds ahead
 

@@ -42,9 +42,8 @@ function draw() {
   document.body.dataset.mode = mode;
   document.body.dataset.rightDrawer = RIGHT_DRAWERS.includes(drawer) || mode === "events";
   byId("modes").hidden = !ready;
-  byId("tools").hidden = !ready || mode === "events";
+  for (const id of ["clock", "corner", "map-tools"]) byId(id).hidden = !ready;
   byId("events").hidden = !ready || mode !== "events";
-  byId("clock-bar").hidden = !ready;
   byId("watch-bar").hidden = !ready || mode !== "watch";
   byId("edit-bar").hidden = !ready || mode !== "edit";
   byId("plans").hidden = !ready;
@@ -62,7 +61,12 @@ function draw() {
   map.setView(ready ? VIEW_FOR[drawer] ?? "network" : "places");
 }
 
-const toggle = (drawer) => update({ drawer: state.drawer === drawer ? null : drawer });
+// Events fill the side of the screen, and the figures for editing are in the bar at the bottom,
+// so the other drawers belong to Watch mode. Settings are useful while editing too.
+function toggle(drawer) {
+  const mode = ["locations", "settings"].includes(drawer) && !isPlanningEvents() ? state.mode : "watch";
+  update({ mode, drawer: state.drawer === drawer ? null : drawer });
+}
 
 byId("sign").addEventListener("click", () => toggle("locations"));
 for (const button of document.querySelectorAll("[data-drawer]")) {
@@ -77,3 +81,8 @@ for (const button of document.querySelectorAll("#modes button")) {
 document.addEventListener("keydown", ({ key }) => {
   if (key === "Escape" && state.drawer && !state.choosing) update({ drawer: null });
 });
+
+// The bar can take two lines in a narrow window, so everything under it has to know its height.
+new ResizeObserver(() => {
+  document.body.style.setProperty("--bar", `${byId("bar").offsetHeight}px`);
+}).observe(byId("bar"));

@@ -9,7 +9,7 @@ import { drawEvents, showPlace } from "./events-map.js";
 import * as live from "./live.js";
 import { plan, stopCalled } from "./plan.js";
 import { isPlanningEvents, onScreenChange } from "./screen.js";
-import { byId, clock, figures, minutesOf, showStatus, smallButton, textSpan } from "./ui.js";
+import { binButton, byId, clock, figures, minutesOf, showStatus, smallButton, textSpan } from "./ui.js";
 
 const WEEKDAYS = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"];
 const DAY = 24 * 60;
@@ -458,10 +458,10 @@ function buttons(text, action, others = []) {
   const main = smallButton(text, action);
   main.className = "main-action";
   element.append(main, ...others);
-  if (!isNew && type !== "usual") element.append(smallButton("Delete", () => change((copy) => {
+  if (!isNew && type !== "usual") element.append(binButton("Delete this", () => change((copy) => {
     const list = type === "event" ? copy.events : copy.special;
     list.splice(list.findIndex(({ id }) => id === draft.id), 1);
-  })));
+  }), "Delete"));
   element.append(smallButton("Cancel", close));
   return element;
 }
