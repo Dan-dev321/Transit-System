@@ -22,6 +22,7 @@
     <div id="modes" class="switch plate" role="group" aria-label="Mode" hidden>
       <button type="button" value="watch" aria-pressed="true">Watch</button>
       <button type="button" value="edit" aria-pressed="false">Edit</button>
+      <button type="button" value="events" aria-pressed="false">Events</button>
     </div>
 
     <div id="tools" class="plate" hidden>
@@ -185,6 +186,30 @@
         </div>
       </div>
       <div id="garage" hidden></div>
+    </aside>
+
+    <aside id="events" class="drawer right plate" aria-label="Events" hidden>
+      <div id="event-lists">
+        <h2>This week</h2>
+        <ul id="week"></ul>
+        <div id="reports-block" hidden>
+          <h2>How they went</h2>
+          <div id="reports"></div>
+        </div>
+        <h2>Events</h2>
+        <ul id="event-list" class="choices"></ul>
+        <button type="button" id="new-event" class="main-action">New event</button>
+        <p class="hint">Or start from an example:</p>
+        <div id="event-examples" class="examples"></div>
+        <h2>Special days</h2>
+        <ul id="special-list" class="choices"></ul>
+        <p class="hint">Add one:</p>
+        <div id="day-examples" class="examples"></div>
+        <h2>The usual week</h2>
+        <ul id="usual-list" class="choices"></ul>
+      </div>
+      <div id="event-form" hidden></div>
+      <datalist id="place-names"></datalist>
     </aside>
 
     <!-- ================ bottom ================ -->

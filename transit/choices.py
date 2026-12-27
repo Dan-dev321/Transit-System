@@ -39,12 +39,12 @@ def share_using_transit(transit: np.ndarray, distances: np.ndarray, can_drive: n
     """
     walking, driving = walking_time(distances, rules), driving_time(distances, rules)
     transit = transit + rules.fuss + as_minutes(fare, rules)
-    with_car = _share_of_first(rules.sensitivity, transit, walking, driving)
-    without_car = _share_of_first(rules.sensitivity, transit, walking, driving + rules.no_car)
+    with_car = share_of_first(rules.sensitivity, transit, walking, driving)
+    without_car = share_of_first(rules.sensitivity, transit, walking, driving + rules.no_car)
     return can_drive * with_car + (1 - can_drive) * without_car
 
 
-def _share_of_first(sensitivity: float, first: np.ndarray, *others: np.ndarray) -> np.ndarray:
+def share_of_first(sensitivity: float, first: np.ndarray, *others: np.ndarray) -> np.ndarray:
     # Comparing with the first option avoids dividing two extremely small numbers.
     # If there is no journey, `first` is infinite and the share is 0.
     reachable = np.isfinite(first)

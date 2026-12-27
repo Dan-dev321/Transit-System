@@ -84,7 +84,8 @@ function drawDays() {
   const days = [...live.getDays(), today];
   byId("days-table").tBodies[0].replaceChildren(...days.map((day) => {
     const row = document.createElement("tr");
-    const cells = [day === today ? "Today" : day.day, day.journeys.toLocaleString(), euros(day.income), euros(day.cost), day.turned_away.toLocaleString()];
+    const cells = [day === today ? "Today" : `${day.day} ${["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"][(day.day - 1) % 7]}`, day.journeys.toLocaleString(), euros(day.income), euros(day.cost), day.turned_away.toLocaleString()];
+    if (day.kind) row.title = day.kind;
     for (const text of cells) row.insertCell().append(String(text));
     return row;
   }));

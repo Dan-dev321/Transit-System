@@ -4,16 +4,22 @@ Whenever somebody edits the network, a new LivePlan is made. Vehicles that alrea
 keep the plan they started with until they finish.
 """
 from bisect import bisect_right
+from collections import OrderedDict
 from dataclasses import dataclass
 
 import numpy as np
 
+from transit import assumptions as guess
+from transit.calendar import Calendar
+from transit.day_types import LEISURE_TRIPS, SHOPPING
 from transit.demand import Demand
+from transit.event_travel import EventTravel
 from transit.lines import BREAK_SHARE, Leg, Line, Pathfinders
 from transit.network import Network
-from transit.passengers import Forecast
+from transit.passengers import Forecast, departures_in_hour
 
 DAY = 24 * 60 * 60      # all times here are in seconds
+MOST_CROWDS, MOST_CHOICES = 24 * 6, 3       # how many to remember. Choices take a lot of memory
 
 
 @dataclass
@@ -75,8 +81,10 @@ class Schedule:
 
 
 class LivePlan:
-    def __init__(self, network: Network, lines: list[Line], demand: Demand, pathfinders: Pathfinders, rules):
+    def __init__(self, network: Network, lines: list[Line], demand: Demand, pathfinders: Pathfinders, rules,
+                 calendar: Calendar | None = None):
         self.network, self.rules, self.pathfinders = network, rules, pathfinders
+        self.calendar = calendar or Calendar()
         self.forecast = Forecast(demand, network, lines, pathfinders.location, rules)
         self.number = {stop.id: i for i, stop in enumerate(network.stops)}
         self.stop_ids = [stop.id for stop in network.stops]
@@ -85,7 +93,9 @@ class LivePlan:
         for line in lines:
             if line.out:
                 self._add_line(line)
-        self._crowds: dict[int, Crowd | None] = {}
+        self._crowds: OrderedDict = OrderedDict()
+        self._choices: OrderedDict = OrderedDict()
+        self._events: dict[str, EventTravel] = {}
 
     def _add_line(self, line: Line) -> None:
         timetable, round_trip = line.timetable, line.timetable.round_trip_min * 60
@@ -101,21 +111,63 @@ class LivePlan:
             line, out, back, [time * 60 for time in timetable.times],
             [spell.vehicles for spell in timetable.spells for _ in spell.times], round_trip)
 
-    def crowd(self, hour: int) -> "Crowd | None":
-        """The people who want to travel in one hour, or None if there are none."""
-        if hour not in self._crowds:
-            choices = self.forecast.choices(hour)
-            self._crowds[hour] = Crowd(self, hour, choices) if choices else None
-        return self._crowds[hour]
+    def choices(self, hour: int):
+        """How people would travel in an hour, or None if nothing sets off."""
+        # Hours with the same timetable and fares are the same.
+        key = hour in guess.PEAK_HOURS, *(departures_in_hour(line, hour) for line in self.forecast.lines)
+        return _remember(self._choices, key, MOST_CHOICES, lambda: self.forecast.choices(hour))
+
+    def crowd(self, time: float) -> "Crowd | None":
+        """The people who want to travel in the hour around a time, or None if nothing sets off."""
+        hour, day = int(time // 3600) % 24, int(time // DAY) + 1
+        kind, kept = self.calendar.kind_of(day), self._share_kept(day, hour)
+        key = hour, kind.weekend_hours, tuple(kind.factors.values()), round(kept, 4)
+
+        def make():
+            choices = self.choices(hour)
+            return Crowd(self, hour, choices, kind, kept) if choices else None
+        return _remember(self._crowds, key, MOST_CROWDS, make)
+
+    def event_travel(self, event) -> EventTravel:
+        if event.id not in self._events:
+            self._events[event.id] = EventTravel(event, self)
+        return self._events[event.id]
+
+    def _share_kept(self, day: int, hour: int) -> float:
+        """The share of shopping and leisure trips that happen in spite of the events."""
+        kept, kind = 1.0, self.calendar.kind_of(day)
+        for event in self.calendar.events_on(day):
+            hours = range((event.start - event.arrive_over) // 60, (event.end - 1) // 60 + 1)
+            if hour not in hours:
+                continue
+            usual = 0
+            for purpose in self.forecast.demand.day.purposes:
+                if purpose.id in (SHOPPING, LEISURE_TRIPS):
+                    leaving, returning = kind.hours(purpose)
+                    during = sum(leaving[h] + returning[h] for h in hours if 0 <= h < 24)
+                    usual += self.forecast.demand.outings[purpose.id].sum() * kind.factors[purpose.id] / 100 * during
+            # Everyone who goes to the event instead leaves out two trips, there and back.
+            if usual > 0:
+                kept *= max(0, 1 - 2 * event.locals * event.diverted / 100 / usual)
+        return kept
+
+
+def _remember(cache: OrderedDict, key, most: int, make):
+    """Look something up, or make it and forget the oldest if there are too many."""
+    if key not in cache:
+        cache[key] = make()
+        if len(cache) > most:
+            cache.popitem(last=False)
+    return cache[key]
 
 
 class Crowd:
     """The people who want to travel in one hour of the day, and which vehicles suit them."""
 
-    def __init__(self, plan: LivePlan, hour: int, choices):
+    def __init__(self, plan: LivePlan, hour: int, choices, kind, kept: float):
         self.plan, self.journeys = plan, choices.journeys
         by_fare = {}
-        for _, fare, people in plan.forecast.travellers(hour, choices):
+        for _, fare, people in plan.forecast.travellers(hour, choices, kind, kept):
             by_fare[fare] = by_fare.get(fare, 0) + people
         starts, ends, fares, people = [], [], [], []
         for fare, wanted in by_fare.items():
@@ -125,8 +177,8 @@ class Crowd:
             ends.append(end)
             fares.append(np.full(len(start), fare))
             people.append(between[start, end])
-        self.starts, self.ends, self.fares = (np.concatenate(parts) for parts in (starts, ends, fares))
-        self._running_total = np.cumsum(np.concatenate(people))
+        self.starts, self.ends, self.fares = (np.concatenate(parts) if parts else np.array([], int) for parts in (starts, ends, fares))
+        self._running_total = np.cumsum(np.concatenate(people)) if people else np.array([])
         self.per_hour = float(self._running_total[-1]) if len(self._running_total) else 0.0
         self._suitable = {}
 

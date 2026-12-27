@@ -43,6 +43,9 @@ main { position: absolute; inset: 0; }
 .maplibregl-ctrl-top-right { top: 62px; right: 2px; }
 body[data-right-drawer="true"] .maplibregl-ctrl-top-right { right: 356px; }
 
+#view-3d { width: 29px; font: 700 14px "Overpass", sans-serif; padding: 2px 0 0; }
+#view-3d[aria-pressed="true"] { color: white; background: var(--ink); }
+
 /* The gaps between the controls let clicks through to the map. */
 #controls { position: absolute; inset: 0; pointer-events: none; }
 #controls > *, #bottom > * { pointer-events: auto; }
@@ -67,7 +70,7 @@ body[data-right-drawer="true"] .maplibregl-ctrl-top-right { right: 356px; }
 
 #modes, #tools { position: absolute; top: 12px; height: 46px; padding: 4px; }
 #modes { left: 50%; transform: translateX(-50%); }
-#modes button { min-width: 88px; padding-block: 5px 3px; border-color: transparent; border-radius: 6px; margin: 0; }
+#modes button { min-width: 80px; padding-block: 5px 3px; border-color: transparent; border-radius: 6px; margin: 0; }
 #tools { right: 12px; display: flex; gap: 2px; }
 #tools button { padding: 5px 12px 3px; border-color: transparent; }
 #tools [aria-pressed="true"] { color: white; background: var(--ink); }
@@ -98,7 +101,7 @@ body[data-right-drawer="true"] #bottom { right: 364px; }
 #bars { display: flex; flex-wrap: wrap; justify-content: center; gap: 10px; max-width: 100%; pointer-events: none; }
 #bars > * { pointer-events: auto; }
 #clock-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; }
-#clock-bar p { min-width: 112px; }
+#clock-bar p { min-width: 144px; }
 #clock-bar button { padding: 5px 9px 3px; }
 #play { min-width: 66px; }
 #time { font-size: 21px; font-weight: 750; font-variant-numeric: tabular-nums; }
@@ -317,6 +320,34 @@ button.badge[aria-pressed="true"] { box-shadow: 0 0 0 1.5px white, 0 0 0 3.5px v
 .day-strip { position: relative; height: 46px; margin-top: 10px; background: var(--field); border-radius: 4px; overflow: hidden; }
 .day-strip i { position: absolute; bottom: 0; display: flex; align-items: center; justify-content: center; min-height: 14px; font: 700 13px/1 "Overpass", sans-serif; color: white; border-right: 1.5px solid white; }
 
+/* ---------- events ---------- */
+#events { top: 12px; max-height: calc(100dvh - 56px); }
+body[data-mode="events"] .maplibregl-ctrl-top-right { top: 4px; }
+#event-lists > :first-child, #event-form > :first-child { margin-top: 0; }
+#week { list-style: none; margin: 0; padding: 0; }
+#week li { display: flex; justify-content: space-between; align-items: center; gap: 10px; padding: 7px 0 5px; border-bottom: 1px solid var(--line); }
+#week strong { display: inline-block; min-width: 88px; }
+.tag { display: inline-block; margin: 2px 0 0 7px; padding: 2px 7px 0; font-size: 14px; font-weight: 600; background: var(--field); border-radius: 4px; }
+.tag.event { background: var(--sign-yellow); }
+#week .link { flex: none; }
+#new-event { margin-top: 10px; }
+.examples { display: flex; flex-wrap: wrap; gap: 7px; margin-top: 7px; }
+.examples button { padding: 5px 10px 3px; font-weight: 550; border-color: var(--ink-soft); }
+#events .choices span { white-space: normal; text-align: right; }
+#reports .group > div { padding-left: 0; }
+#event-form .setting { border: 0; padding: 7px 0; }
+#event-form .pair { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; align-items: end; }
+#event-form .pair .amount input { width: 100% !important; flex: 1; }
+#event-form .place .amount input, #event-form > .setting:nth-child(2) .amount input { width: 100% !important; flex: 1; }
+#event-form .place button { flex: none; }
+#event-form [aria-pressed="true"] { color: white; background: var(--ink); }
+#event-form .factor { padding: 3px 0; }
+#event-form .factor label { margin-bottom: 1px; }
+#event-form .factor input[type="number"] { width: 72px !important; }
+.weekdays { display: grid; grid-template-columns: repeat(7, 1fr); gap: 4px; margin-top: 8px; }
+.weekdays button { padding: 6px 0 4px; }
+.form-buttons { flex-wrap: wrap; margin-top: 14px; }
+
 /* ---------- a location from an older version ---------- */
 #old-location { position: absolute; top: 14px; left: 50%; width: min(420px, calc(100% - 90px)); margin: 0; transform: translateX(-50%); }
 #old-location p { margin: 0 0 10px; }
@@ -332,7 +363,8 @@ button.badge[aria-pressed="true"] { box-shadow: 0 0 0 1.5px white, 0 0 0 3.5px v
   #modes { top: 86px; }
   #tools { top: 138px; left: 12px; right: auto; }
   body[data-right-drawer="true"] #bottom { right: 12px; }
-  .maplibregl-ctrl-top-right { display: none; }     /* phones zoom with two fingers */
-  .drawer, .drawer.left { top: 190px; left: 12px; width: auto; right: 12px; max-height: calc(100dvh - 230px); z-index: 1; }
+  .maplibregl-ctrl-top-right > :not(:has(#view-3d)) { display: none; }     /* phones zoom with two fingers */
+  body .maplibregl-ctrl-top-right, body[data-mode] .maplibregl-ctrl-top-right { top: 82px; right: 2px; }
+  .drawer, .drawer.left, #events { top: 190px; left: 12px; width: auto; right: 12px; max-height: calc(100dvh - 230px); z-index: 1; }
   #card { top: 190px; width: auto; right: 12px; max-height: 40dvh; }
 }

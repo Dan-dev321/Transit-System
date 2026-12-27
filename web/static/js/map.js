@@ -27,7 +27,7 @@ const map = new maplibre.Map({
   container: "map",
   style: { version: 8, sources: {}, layers: [{ id: "outside", type: "background", paint: { "background-color": OUTSIDE } }] },
   center: [0, 30], zoom: 1, maxZoom: 19, renderWorldCopies: false,
-  dragRotate: false, pitchWithRotate: false, touchPitch: false,
+  dragRotate: false, touchPitch: false,
   attributionControl: { compact: false, customAttribution: CREDIT },
 });
 map.touchZoomRotate.disableRotation();
@@ -44,7 +44,7 @@ let view = null;            // "places", "demand" or "network"
 // Sources that belong to one view, and are hidden in the others.
 const ONLY_IN = {
   demand: ["density", "trips", "connections", "gateways"],
-  network: ["routes", "route-legs", "detours", "real-stops", "network-stops", "dragging", "walking", "road-loads", "stop-loads"],
+  network: ["routes", "route-legs", "detours", "real-stops", "network-stops", "dragging", "events", "walking", "road-loads", "stop-loads"],
 };
 // Layers that would get in the way of a view.
 const HIDDEN_IN = {
@@ -138,6 +138,11 @@ async function addLayers() {
   add("building-edges", "line", "shapes", { minzoom: 14, paint: {
     "line-color": byCategory("edge"), "line-width": byZoom(14, 0.3, 16, 1, 18, 1.6),
   } });
+
+  // ---- the same buildings with height, for 3D
+  const tall = (color) => ({ paint: { "fill-extrusion-color": color, "fill-extrusion-height": ["get", "height"], "fill-extrusion-opacity": 0.92 } });
+  add("homes-3d", "fill-extrusion", "homes", { minzoom: 14.5, ...tall(homes.color) });
+  add("buildings-3d", "fill-extrusion", "shapes", { minzoom: 13.5, ...tall(byCategory("color")) });
 
   // ---- railways: a dark line with white dashes on top
   add("tramway", "line", "lines", { filter: is("kind", "tramway"), minzoom: 13, paint: { "line-color": "#8a949a", "line-width": byZoom(13, 0.6, 17, 1.6) } });
@@ -238,9 +243,26 @@ export function hideRouteLines(hide) {
   applyVisibility();
 }
 
-const BUILDINGS = ["buildings", "building-edges", "homes", "grounds"];
+const BUILDINGS = ["buildings", "building-edges", "homes", "grounds", "homes-3d", "buildings-3d"];
 const NAMES = ["minor-street-names", "main-street-names", "landmarks-1", "landmarks-2", "other-names", "dots"];
+const FLAT = ["homes", "buildings", "building-edges"], TALL = ["homes-3d", "buildings-3d"];
 let detail = { buildings: true, names: true };
+let isTilted = false;
+
+// Let the map be tilted and turned, and give the buildings height.
+export function setTilted(tilted) {
+  isTilted = tilted;
+  map.setMaxPitch(tilted ? 68 : 60);
+  for (const handler of [map.dragRotate, map.touchPitch]) {
+    if (tilted) handler.enable();
+    else handler.disable();
+  }
+  for (const part of [map.touchZoomRotate, map.keyboard]) {
+    if (tilted) part.enableRotation();
+    else part.disableRotation();
+  }
+  applyVisibility();
+}
 
 // Draw less, for slower computers. This only affects the view with the routes.
 export function setDetail({ buildings, names, pixelRatio }) {
@@ -259,6 +281,7 @@ function applyVisibility() {
     const belongsElsewhere = Object.entries(ONLY_IN).some(([name, sources]) => name !== view && sources.includes(source));
     const inThisView = !belongsElsewhere && !HIDDEN_IN[view ?? "places"].includes(id);
     const visible = forChoosing === choosing && (choosing || inThisView) && !switchedOff.has(id)
+      && (isTilted && view !== "demand" ? !FLAT.includes(id) : !TALL.includes(id))
       && !(routeLinesHidden && ROUTE_LINES.includes(id))
       && !(view === "network" && ((!detail.buildings && BUILDINGS.includes(id)) || (!detail.names && NAMES.includes(id))));
     map.setLayoutProperty(id, "visibility", visible ? "visible" : "none");
@@ -266,6 +289,7 @@ function applyVisibility() {
 
   const shown = ["!", ["in", ["get", "category"], ["literal", [...hidden]]]];
   map.setFilter("grounds", ["all", shown, ["get", "grounds"]]);
+  map.setFilter("buildings-3d", ["all", shown, ["!", ["get", "grounds"]]]);
   map.setFilter("buildings", ["all", shown, ["!", ["get", "grounds"]]]);
   map.setFilter("building-edges", ["all", shown, ["!", ["get", "grounds"]]]);
   map.setFilter("landmarks-1", ["all", shown, is("landmark", 1)]);

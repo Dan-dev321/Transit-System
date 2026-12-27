@@ -6,7 +6,7 @@
 // They are listed from least to most important: where names overlap, later ones win.
 export const CATEGORIES = [
   { id: "unknown", label: "Unknown purpose", color: "#d3d5d4", edge: "#a9adad" },
-  { id: "home", label: "Neighbourhoods", color: "#e6d5bd", edge: "#bfa684", layers: ["neighbourhoods", "neighbourhood-edges", "homes"] },
+  { id: "home", label: "Neighbourhoods", color: "#e6d5bd", edge: "#bfa684", layers: ["neighbourhoods", "neighbourhood-edges", "homes", "homes-3d"] },
   { id: "industry", label: "Industry", color: "#a99ab8", edge: "#7a6a8c" },
   { id: "office", label: "Offices", color: "#8fa3cf", edge: "#5a70a3" },
   { id: "shop", label: "Shops", color: "#f2ab3c", edge: "#b97508" },

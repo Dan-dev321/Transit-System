@@ -90,7 +90,7 @@ This check found a mistake in the forecast. People who got off one stop early an
 
 ## Things it doesn't do yet
 
-- Every day is a typical weekday.
+- The forecast in **Results** is always for a typical weekday. The live days follow the [calendar](stage-3-events.md).
 - People don't change their minds after a bad experience. Leaving them behind every morning doesn't lower tomorrow's demand.
 - Traffic is the same all day, and buses don't get in each other's way.
 

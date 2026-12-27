@@ -6,7 +6,7 @@
 // How much is drawn depends on how close you are:
 //   far away    a dot for each vehicle
 //   closer      a picture of it, with how many are on board and how many fit
-//   closest     its shape from above, and some of the people waiting
+//   closest     its shape from above, and some of the people waiting. In 3D, it is a model
 //
 // People waiting are drawn in the colour of the route they want. Those with two colours will
 // take either.
@@ -15,6 +15,7 @@ import * as live from "./live.js";
 import { maplibreMap as map } from "./map.js";
 import { network, plan, routeCalled } from "./plan.js";
 import { isEditing, isNetworkShown } from "./screen.js";
+import { buses3D } from "./view-3d.js";
 import { visuals } from "./visuals.js";
 
 const PICTURES_FROM = 11, ABOVE_FROM = 16, PEOPLE_FROM = 16, COUNTS_FROM = 13.2;
@@ -24,7 +25,7 @@ const INK = "#1b2a33", RED = "#c4123a", YELLOW = "#ffcb1f";
 const sheet = document.createElement("canvas");
 sheet.id = "live";
 const pen = sheet.getContext("2d");
-let drawn = [];                 // where each vehicle was last painted: { id, x, y }
+let drawn = [];                 // where each vehicle was last painted: { id, x, y, reach }
 let selected = null, followed = null;
 
 export function addLiveLayer() {
@@ -45,7 +46,7 @@ export function follow(id) {
 
 // The id of the vehicle at a point on the screen, or null.
 export function vehicleAt({ x, y }) {
-  const near = drawn.map((v) => ({ id: v.id, away: Math.hypot((v.x - x) * 0.7, v.y - y) })).filter(({ away }) => away < 17);
+  const near = drawn.map((v) => ({ id: v.id, away: Math.hypot((v.x - x) * 0.7, v.y - y) / v.reach })).filter(({ away }) => away < 1);
   return near.sort((a, b) => a.away - b.away)[0]?.id ?? null;
 }
 
@@ -63,7 +64,10 @@ function paint() {
   pen.setTransform(sharp, 0, 0, sharp, 0, 0);
   pen.clearRect(0, 0, width, height);
   drawn = [];
-  if (!plan.answer || !isNetworkShown()) return;
+  if (!plan.answer || !isNetworkShown()) {
+    drawModels([]);
+    return;
+  }
 
   const places = live.allVehicles();
   if (followed) {
@@ -83,16 +87,47 @@ function paint() {
     if (onScreen(p)) drawQueue(p, waiting, isMarked, zoom);
   }
   const asDots = !visuals.pictures || zoom < PICTURES_FROM || (places.length > MANY && zoom < PICTURES_FROM + 2);
+  const models = drawModels(asDots || zoom < ABOVE_FROM ? [] : places);
   // The selected one is painted last, so that it is never covered.
   for (const place of places.sort((a, b) => (a.id === selected) - (b.id === selected))) {
-    const p = map.project([place.lon, place.lat]);
+    const p = map.project(models?.at.get(place.id) ?? [place.lon, place.lat]);
     if (!onScreen(p)) continue;
-    drawn.push({ id: place.id, x: p.x, y: p.y });
+    // The middle of a model is above the road.
+    const height = models ? models.bigger * 3.2 / metresPerPixel() * Math.sin(map.getPitch() * Math.PI / 180) : 0;
+    drawn.push({ id: place.id, x: p.x, y: p.y - height / 2, reach: 17 + height });
     if (asDots) drawDot(p, place);
     else if (zoom < ABOVE_FROM) drawPicture(p, place);
-    else drawFromAbove(p, place, zoom);
+    else if (models) labelVehicle(place, p.x, p.y - height * 1.45 - 16);
+    else drawFromAbove(p, place);
   }
   pen.globalAlpha = 1;
+}
+
+const metresPerPixel = () => 40075016 * Math.cos(map.getCenter().lat * Math.PI / 180) / (512 * 2 ** map.getZoom());
+
+// In 3D, hand the vehicles to buses-3d.js. Returns what it says about them, or null if they
+// have to be drawn flat.
+let modelsShown = 0;
+function drawModels(places) {
+  const models = buses3D();
+  if (!models || (!places.length && !modelsShown)) return null;
+  modelsShown = places.length;
+  const shown = models.setBuses(places, { centre: map.getCenter().wrap(), metresPerPixel: metresPerPixel(), drivesOnRight: Boolean(visuals.right) });
+  map.triggerRepaint();
+  return places.length ? shown : null;
+}
+
+// How full it is, with a frame if it is the chosen one.
+function labelVehicle({ id, hop, on, restsUntil }, x, y) {
+  const text = restsUntil ? `Leaves ${live.timeOfDay(restsUntil)}` : `${on}/${hop.capacity}`;
+  if (id === selected) {
+    pen.font = '700 12px "Overpass"';
+    const width = pen.measureText(text).width + 18;
+    box(x - width / 2, y - 12.5, width, 25, 6);
+    pen.fillStyle = YELLOW;
+    pen.fill();
+  }
+  label(text, x, y, on >= hop.capacity ? RED : INK);
 }
 
 function drawDot({ x, y }, { id, hop }) {
@@ -124,10 +159,10 @@ function drawPicture({ x, y }, { id, hop, on, restsUntil }) {
 }
 
 // Its shape from above, to scale once you are close enough.
-function drawFromAbove({ x, y }, { id, hop, from, to, lat, on, restsUntil }, zoom) {
-  const metresPerPixel = 40075016 * Math.cos(lat * Math.PI / 180) / (512 * 2 ** zoom);
-  const bigger = Math.max(1, 54 / (12 / metresPerPixel));     // never too small to make out
-  const length = (5.5 + Math.min(hop.capacity, 110) * 0.085) / metresPerPixel * bigger, width = 3.6 / metresPerPixel * bigger;
+function drawFromAbove({ x, y }, place) {
+  const { id, hop, from, to } = place, metres = metresPerPixel();
+  const bigger = Math.max(1, 54 / (12 / metres));             // never too small to make out
+  const length = (5.5 + Math.min(hop.capacity, 110) * 0.085) / metres * bigger, width = 3.6 / metres * bigger;
   const a = map.project([from[1], from[0]]), b = map.project([to[1], to[0]]);
   pen.save();
   pen.translate(x, y);
@@ -142,7 +177,7 @@ function drawFromAbove({ x, y }, { id, hop, from, to, lat, on, restsUntil }, zoo
   pen.fillStyle = "rgb(255 255 255 / .28)";                   // hatches on the roof
   for (const middle of [-0.3, 0.12]) pen.fillRect(length * middle, -width * 0.2, length * 0.12, width * 0.4);
   pen.restore();
-  label(restsUntil ? `Leaves ${live.timeOfDay(restsUntil)}` : `${on}/${hop.capacity}`, x, y - Math.max(width, length * 0.35) - 12, on >= hop.capacity ? RED : INK);
+  labelVehicle(place, x, y - Math.max(width, length * 0.35) - 12);
 }
 
 function drawFullness(on, capacity, left, top, width) {

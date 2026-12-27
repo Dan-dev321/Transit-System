@@ -17,10 +17,11 @@ const CONTROLS = [
   { id: "people", label: "Most people drawn at each stop", choices: [[30, "30"], [12, "12"], [8, "8"], [0, "None"]] },
   { id: "buildings", label: "Buildings behind the routes", choices: YES_NO },
   { id: "names", label: "Names of places and streets", choices: YES_NO },
+  { id: "right", label: "Side of the road, in 3D", choices: [[0, "Left"], [1, "Right"]] },
 ];
 const KEPT_AS = "transit-visuals";
 
-export const visuals = { ...PRESETS.best, ...read() };
+export const visuals = { ...PRESETS.best, right: 0, ...read() };
 
 // Browsers can refuse to store anything, so nothing here relies on it.
 function read() {

@@ -26,7 +26,7 @@ const vehicles = new Map(); // id -> its hops, each from one stop to the next
 const queues = new Map();   // stop id -> Map of the routes wanted ("r1" or "r1,r2") -> people
 const rests = new Map();    // vehicle id -> when it leaves again
 const leftBehind = new Map();   // stop id -> when somebody last couldn't get on
-let today = null, days = [];
+let today = null, days = [], reports = [], week = [];
 
 const painters = [], listeners = [];
 export const onPaint = (action) => painters.push(action);       // called many times a second
@@ -34,6 +34,9 @@ export const onTick = (action) => listeners.push(action);       // called a few 
 
 export const getToday = () => today;
 export const getDays = () => days;
+export const getReports = () => reports;     // on each event, see EventReport in transit/world.py
+export const getWeek = () => week;
+export const now = () => time;
 export const waitingFor = (stop) => [...queues.get(stop) ?? []];     // [routes wanted, people] pairs
 export const waitingAt = (stop) => waitingFor(stop).reduce((sum, [, people]) => sum + people, 0);
 export const isMarked = (stop) => time - (leftBehind.get(stop) ?? -Infinity) < LEFT_BEHIND_SHOWN;
@@ -52,7 +55,7 @@ function clear() {
   shapes = [];
   events = [];
   today = null;
-  days = [];
+  days = reports = week = [];
   for (const map of [vehicles, queues, rests, leftBehind]) map.clear();
   filmedUntil = time = 0;
   fetching = false;
@@ -83,12 +86,32 @@ function startFrom(answer) {
   play(time);
 }
 
+// While paused, nothing new arrives by itself, so ask for the latest after a change.
+export function refresh() {
+  if (worldOf && !playing && !fetching) receive(() => api.getWorld(plan.locationId, plan.id), startFrom);
+}
+
 export const startAgain = () => receive(() => api.restartWorld(plan.locationId, plan.id), startFrom);
 
 function skip(seconds) {
   if (worldOf && !fetching) {
     receive(() => api.advanceWorld(plan.locationId, plan.id, { seconds, skip: true }), startFrom);
   }
+}
+
+// Move the clock on to a later time, a day at a time at most.
+export async function skipTo(target) {
+  const wanted = worldOf;
+  showStatus("Moving the clock on…");
+  while (wanted === worldOf && target - filmedUntil > 1) {
+    if (fetching) await new Promise((resolve) => { setTimeout(resolve, 50); });
+    else {
+      const before = filmedUntil;
+      await receive(() => api.advanceWorld(plan.locationId, plan.id, { seconds: Math.min(DAY, target - filmedUntil), skip: true }), startFrom);
+      if (filmedUntil <= before) return;        // it didn't work, and the reason is on the screen
+    }
+  }
+  showStatus("");
 }
 
 // ---------------------------------------------------------------- the film
@@ -104,7 +127,7 @@ function addFilm(film) {
     ...film.rests.map(([at, vehicle, until]) => ({ at, happen: () => rests.set(vehicle, until) })),
     ...film.turned_away.map(([at, stop]) => ({ at, happen: () => leftBehind.set(stop, at) })),
     ...film.gone.map(([at, vehicle]) => ({ at, happen: () => { vehicles.delete(vehicle); rests.delete(vehicle); } })),
-    { at: film.clock, happen: () => { ({ today, days } = film); } },
+    { at: film.clock, happen: () => { ({ today, days, reports, week } = film); } },
   ];
   events = [...events, ...added.sort((a, b) => a.at - b.at)];
   filmedUntil = film.clock;
@@ -182,7 +205,7 @@ export const allVehicles = () => [...vehicles.keys()].map(whereIs).filter(Boolea
 export const timeOfDay = (when = time) => asClock(Math.floor(when % DAY / 60));
 
 function tick() {
-  byId("day").textContent = worldOf && today ? `Day ${Math.floor(time / DAY) + 1}` : "Starting…";
+  byId("day").textContent = worldOf && today ? `Day ${Math.floor(time / DAY) + 1} ${["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"][Math.floor(time / DAY) % 7]}` : "Starting…";
   byId("time").textContent = worldOf && today ? timeOfDay() : "";
   byId("play").textContent = playing ? "Pause" : "Play";
   for (const button of document.querySelectorAll("#speeds button")) {

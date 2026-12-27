@@ -11,7 +11,7 @@ const RIGHT_DRAWERS = ["buildings", "people", "results", "settings"];
 const VIEW_FOR = { buildings: "places", people: "demand" };
 
 const state = {
-  mode: "watch",            // or "edit"
+  mode: "watch",            // or "edit" or "events"
   drawer: null,             // "locations", one of RIGHT_DRAWERS, or null
   hasLocation: false,
   isOutdated: false,        // the open location was saved by an older version
@@ -20,6 +20,7 @@ const state = {
 const listeners = [];
 
 export const isEditing = () => state.mode === "edit";
+export const isPlanningEvents = () => state.mode === "events";
 export const isOpen = (drawer) => state.drawer === drawer;
 export const isNetworkShown = () => state.hasLocation && !state.isOutdated && !state.choosing && !(state.drawer in VIEW_FOR);
 
@@ -39,8 +40,10 @@ function draw() {
   const { mode, drawer, hasLocation, isOutdated, choosing } = state;
   const ready = hasLocation && !isOutdated && !choosing;
   document.body.dataset.mode = mode;
-  document.body.dataset.rightDrawer = RIGHT_DRAWERS.includes(drawer);
-  byId("modes").hidden = byId("tools").hidden = !ready;
+  document.body.dataset.rightDrawer = RIGHT_DRAWERS.includes(drawer) || mode === "events";
+  byId("modes").hidden = !ready;
+  byId("tools").hidden = !ready || mode === "events";
+  byId("events").hidden = !ready || mode !== "events";
   byId("clock-bar").hidden = !ready;
   byId("watch-bar").hidden = !ready || mode !== "watch";
   byId("edit-bar").hidden = !ready || mode !== "edit";

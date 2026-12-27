@@ -42,7 +42,7 @@ def test_the_days_average_out_to_the_forecast():
     town, network = town_with_buses(every=10)
     plan = plan_for(town, network)
     expected = count_passengers(plan.forecast.demand, network, plan.forecast.lines, town, plan.rules)
-    days = days_of(World(plan, seed=1), 12)[1:]
+    days = [day for day in days_of(World(plan, seed=1), 20)[1:] if day.kind == "Weekday"]
 
     def average(name):
         return sum(getattr(day, name) for day in days) / len(days)

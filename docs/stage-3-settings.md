@@ -36,7 +36,7 @@ The page builds itself from the list in `settings.py`. To add a setting, add it 
 
 ### Visuals and speed
 
-The last dropdown is about drawing, not the simulation. If the map feels slow, choose **Balanced** or **Fastest**. On a high-resolution screen, reducing the sharpness helps most, because it cuts the number of pixels to a quarter. These choices live in `visuals.js` and are kept in your browser. They never change the results.
+The last dropdown is about drawing, not the simulation. If the map feels slow, choose **Balanced** or **Fastest**. On a high-resolution screen, reducing the sharpness helps most, because it cuts the number of pixels to a quarter. These choices live in `visuals.js` and are kept in your browser. They never change the results. The side of the road that buses drive on in 3D is here too.
 
 ### Be careful with the advanced page
 
@@ -55,6 +55,8 @@ The settings marked `fitted=True` were matched to Kilkenny's real buses. If you 
 | `live.js`, `live-map.js` | The [live world](stage-3-live-world.md): its clock, and drawing what moves |
 | `results.js`, `settings.js`, `garage.js`, `demand.js`, `buildings.js` | One drawer each |
 | `visuals.js` | How much is drawn |
+| `view-3d.js`, `buses-3d.js`, `bus-model.js` | The [3D view](stage-3-3d.md) |
+| `events.js`, `events-map.js` | The [Events tab](stage-3-events.md) |
 | `locations.js`, `plan-list.js` | The drawer under the green sign |
 | `network-map.js`, `results-map.js`, `demand-map.js`, `map.js` | Drawing on the map |
 
