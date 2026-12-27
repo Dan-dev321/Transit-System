@@ -78,5 +78,6 @@ def describe_vehicle(world: World, number: int) -> dict:
         return {"getting_off": []}
     legs = Counter(person.legs_left for person in vehicle.on_board)
     stops = vehicle.trip.stops
-    return {"getting_off": [{"stop": stops[min(vehicle.call + left, len(stops) - 1)], "people": legs[left]}
+    round_trip = len(stops) - 1         # legs until a loop is back at its first stop
+    return {"getting_off": [{"stop": stops[(vehicle.call + left) % round_trip or round_trip], "people": legs[left]}
                             for left in sorted(legs)[:MOST_ROWS]]}

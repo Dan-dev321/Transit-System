@@ -17,7 +17,7 @@ from transit import assumptions as guess
 from transit.calendar import Event
 from transit.choices import as_minutes, share_of_first, share_using_transit, walking_time
 from transit.geometry import to_metres
-from transit.journeys import METRES_PER_MIN
+from transit.journeys import metres_per_min
 
 MOST_ARRIVE = 0.65      # how far through the arriving time the busiest moment is
 MOST_LEAVE = 0.2        # and through the leaving time
@@ -58,8 +58,8 @@ class EventTravel:
         self.from_parking = np.array(from_parking, dtype=bool)
         self.distances = np.linalg.norm(self.positions - self.venue, axis=1)
         # Minutes on foot between each stop and each group, and the event.
-        self.walk = np.linalg.norm(self.positions[:, None] - stops[None], axis=2) / METRES_PER_MIN
-        self.venue_walk = np.linalg.norm(stops - self.venue, axis=1) / METRES_PER_MIN
+        self.walk = np.linalg.norm(self.positions[:, None] - stops[None], axis=2) / metres_per_min(plan.rules)
+        self.venue_walk = np.linalg.norm(stops - self.venue, axis=1) / metres_per_min(plan.rules)
         self._routes = {}
 
     def setting_off(self, now: float, starts_at: float, going_home: bool):

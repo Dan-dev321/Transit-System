@@ -13,6 +13,7 @@ from transit.day_types import (
     DAY_TYPES, LEISURE_TRIPS, SHOPPING, STUDY, VISITING, WORK, DayType,
 )
 from transit.location import Location
+from transit.settings import make_rules
 from transit.population import estimate_capacities, estimate_residents
 from transit.zones import Zone, distances_between, make_zones
 
@@ -59,14 +60,13 @@ class Demand:
 
 
 def count_people(location: Location, known_population: float | None = None,
-                 people_per_home: float = guess.PEOPLE_PER_HOME) -> People:
-    residents = estimate_residents(location.neighbourhoods, known_population, people_per_home)
+                 people_per_home: float = guess.PEOPLE_PER_HOME, homes_occupied: float = guess.HOMES_OCCUPIED) -> People:
+    residents = estimate_residents(location.neighbourhoods, known_population, people_per_home, homes_occupied)
     zones, home_zones = make_zones(location, residents, estimate_capacities(location.places))
     return People(residents, home_zones, zones, distances_between(zones, (location.lat, location.lon)))
 
 
-def work_out_demand(people: People, settings: Settings, day: DayType = DAY_TYPES["weekday"], travel: float = 1) -> Demand:
-    """`travel` is how much people go out compared with usual: 1.2 means a fifth more."""
+def work_out_demand(people: People, settings: Settings, day: DayType = DAY_TYPES["weekday"], rules=make_rules()) -> Demand:
     zones = people.zones
     residents = np.array([zone.residents for zone in zones])
     gateways = np.array([zone.gateway_weight for zone in zones])
@@ -105,7 +105,7 @@ def work_out_demand(people: People, settings: Settings, day: DayType = DAY_TYPES
         # circle doesn't put them off: they simply go where the most is.
         if places.any():
             trips += np.outer(gateway_shares * coming_in.get(purpose.id, 0), places / places.sum())
-        outings[purpose.id] = trips * travel
+        outings[purpose.id] = trips * rules.travel / 100 * getattr(rules, f"travel_{purpose.id}") / 100
 
     demand = Demand(people, day, outings, flows, [])
     demand.warnings = _find_problems(demand, attraction)

@@ -21,7 +21,7 @@ def as_minutes(euros, rules):
 
 def walking_time(distances: np.ndarray, rules=make_rules()) -> np.ndarray:
     """How long it feels to walk the whole way."""
-    return distances * guess.DETOUR / (guess.WALKING_KPH * 1000 / 60) * rules.walking_feels
+    return distances * guess.DETOUR / (rules.walking_kph * 1000 / 60) * rules.walking_feels
 
 
 def driving_time(distances: np.ndarray, rules=make_rules()) -> np.ndarray:

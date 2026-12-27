@@ -23,13 +23,15 @@ You need Python 3.10 or newer.
     pip install -r requirements.txt
     python run.py
 
-Your browser opens with a world map. Search for a place or click the map, choose a radius and press **Download**. The green sign opens your locations and plans. To remove a location, press the × beside it. The **3D** button is under the zoom buttons.
+Your browser opens with a world map. Search for a place or click the map, choose a radius and press **Download**. The green sign opens your locations and plans, and a bin removes one.
+
+The bar at the top holds everything you always need: what you are doing (eye, pencil or calendar), the clock, today's money, results and settings. Point at a symbol to see its name. What the map shows, such as **3D**, is under the zoom buttons.
 
 | Mode | What it's for |
 |---|---|
-| **Watch** | Looking around. Click a route or stop to read about it. Nothing can be altered |
-| **Edit** | Drawing routes and moving stops. The bar at the bottom shows the effect in one line |
-| **Events** | Stress testing: a match, a bank holiday, a snow day, or anything you make up |
+| Eye: **Watch** | Looking around. Click a route or stop to read about it. Nothing can be altered |
+| Pencil: **Edit** | Drawing routes and moving stops. The bar at the bottom shows the effect in one line |
+| Calendar: **Events** | Stress testing: a match, a bank holiday, a snow day, or anything you make up |
 
 ## Where things are
 

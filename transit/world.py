@@ -111,7 +111,7 @@ class Film:
     hops: list = field(default_factory=list)        # vehicles leaving one stop for the next
     gone: list = field(default_factory=list)        # (time, vehicle) finished for now
     queues: list = field(default_factory=list)      # (time, stop, routes wanted, people)
-    rests: list = field(default_factory=list)       # (time, vehicle, when it leaves again)
+    rests: list = field(default_factory=list)       # (time, vehicle, when it leaves again, people on board)
     turned_away: list = field(default_factory=list)     # (time, stop, people)
 
 
@@ -251,6 +251,8 @@ class World:
 
     def _start_round(self, vehicle: Vehicle) -> None:
         schedule = self.plan.schedules[vehicle.route]
+        if vehicle.plan is not self.plan:
+            self._everyone_off(vehicle)         # the route may go somewhere else now
         vehicle.plan = self.plan
         vehicle.paid_until = self.clock
         self._start_trip(vehicle, schedule.out, self.overdue.pop(vehicle.route))
@@ -271,7 +273,7 @@ class World:
         vehicle.hop = {
             "vehicle": vehicle.id, "route": vehicle.route, "name": trip.line.route.name, "color": trip.line.route.color,
             "kind": kind.name, "capacity": kind.capacity, "on_board": len(vehicle.on_board),
-            "staying_on": 0 if call + 1 == len(trip.legs) else sum(1 for person in vehicle.on_board if person.legs_left > 1), "shape": self._shape_number(vehicle),
+            "staying_on": sum(1 for person in vehicle.on_board if person.legs_left > 1), "shape": self._shape_number(vehicle),
             "to": trip.stops[call + 1], "leaves": leaves, "arrives": arrives,
             "late": max(0, self.clock - vehicle.begins - trip.planned[call]),
         }
@@ -291,11 +293,8 @@ class World:
         for person in leaving:
             self._get_off(person, stop)
         if at_end:
-            # Nobody stays on while it waits here. Anyone going further round a loop gets the
-            # next one, without paying again.
-            for person in vehicle.on_board:
-                self._decide_again(person, stop)
-            vehicle.on_board = []
+            # Only a loop can have anyone left on board. They stay in their seats while the
+            # driver has a break, and then carry on past the first stop.
             self._end_trip(vehicle)
             return
         # Drive straight past if nobody wants this stop, but never leave early.
@@ -332,12 +331,21 @@ class World:
         if upcoming is None or upcoming - self.clock > LONGEST_REST or in_use > schedule.vehicles_for_next(self.clock):
             self._leave(vehicle)
             return
+        if resting:
+            self._everyone_off(vehicle)         # another one leaves before this does
         resting.append(vehicle)
         for _ in resting[:-1]:                  # each one ahead of it takes an earlier departure
             upcoming = schedule.next_departure(upcoming) or upcoming
-        self.film.rests.append((self.clock, vehicle.id, upcoming))
+        self.film.rests.append((self.clock, vehicle.id, upcoming, len(vehicle.on_board)))
+
+    def _everyone_off(self, vehicle: Vehicle) -> None:
+        """People part way round a loop have to catch something else. They don't pay again."""
+        people, vehicle.on_board = vehicle.on_board, []
+        for person in people:
+            self._decide_again(person, vehicle.trip.stops[-1])
 
     def _leave(self, vehicle: Vehicle) -> None:
+        self._everyone_off(vehicle)
         del self.vehicles[vehicle.id]
         for resting in self.resting.values():
             if vehicle in resting:

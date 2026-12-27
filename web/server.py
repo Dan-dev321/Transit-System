@@ -27,7 +27,7 @@ from web.worlds import Worlds
 
 # Must match VERSION in static/js/api.js. If an old copy of this server is still running
 # after an update, the page notices the difference and says so.
-VERSION = 13
+VERSION = 14
 
 MOST_SECONDS = DAY       # the furthest the live world can move in one request
 
@@ -139,9 +139,9 @@ def create_app(locations_folder=storage.LOCATIONS_FOLDER) -> Flask:
 
     def current_demand(location_id):
         settings = storage.load_settings(location_id, locations_folder)
-        people = _count_people(location_id, locations_folder, last_changed(location_id),
-                               current_rules(location_id).people_per_home)
-        return work_out_demand(people, settings, travel=current_rules(location_id).travel / 100)
+        rules = current_rules(location_id)
+        people = _count_people(location_id, locations_folder, last_changed(location_id), rules.people_per_home, rules.homes_occupied)
+        return work_out_demand(people, settings, rules=rules)
 
     @app.get("/api/locations/<location_id>/settings")
     def get_place_settings(location_id):
@@ -296,8 +296,8 @@ def create_app(locations_folder=storage.LOCATIONS_FOLDER) -> Flask:
 # These two are remembered until the file changes, because reading a large location is slow.
 
 @lru_cache(maxsize=3)
-def _count_people(location_id: str, folder, last_changed: int, people_per_home: float):
-    return count_people(_load_up_to_date(location_id, folder), people_per_home=people_per_home)
+def _count_people(location_id: str, folder, last_changed: int, people_per_home: float, homes_occupied: float):
+    return count_people(_load_up_to_date(location_id, folder), people_per_home=people_per_home, homes_occupied=homes_occupied)
 
 
 @lru_cache(maxsize=3)

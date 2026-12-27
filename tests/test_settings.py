@@ -22,7 +22,8 @@ def result_with(town=None, network=None, **changes):
         town, network = town_with_buses()
     rules = make_rules(changes)
     lines = [trace(r, network, Pathfinders(town), rules) for r in network.routes]
-    demand = work_out_demand(count_people(town, people_per_home=rules.people_per_home), Settings(visitors=0))
+    demand = work_out_demand(count_people(town, people_per_home=rules.people_per_home, homes_occupied=rules.homes_occupied),
+                             Settings(visitors=0), rules=rules)
     return count_passengers(demand, network, lines, town, rules)
 
 
@@ -98,7 +99,7 @@ def test_stops_and_offices_add_to_the_cost():
 
 def test_people_going_out_more_means_more_of_every_trip():
     people = count_people(town_with_buses()[0])
-    usual, more = (work_out_demand(people, Settings(), travel=travel) for travel in (1, 1.5))
+    usual, more = (work_out_demand(people, Settings(), rules=make_rules({"travel": travel})) for travel in (100, 150))
     assert sum(more.outings.values()).sum() == pytest.approx(1.5 * sum(usual.outings.values()).sum())
 
 
@@ -169,3 +170,19 @@ def test_impossible_vehicles_are_refused(page, change):     # noqa: F811
     assert page.put(f"{URL}/plan", json={**BODY, "garage": [good]}).status_code == 200
     garage = [] if change is None else [{**good, **change}]
     assert page.put(f"{URL}/plan", json={**BODY, "garage": garage}).status_code == 400
+
+
+@pytest.mark.parametrize("fewer", [{"travel_work": 10}, {"homes_occupied": 40}, {"walking_kph": 2}])
+def test_the_less_common_settings_do_something(fewer):
+    assert result_with(**fewer).riders < result_with().riders
+
+
+def test_longer_breaks_need_more_buses():
+    usual, long = result_with(), result_with(break_share=50, shortest_break=30)
+    assert long.lines[0].costs["drivers"] > usual.lines[0].costs["drivers"]
+    assert long.lines[0].costs["fuel"] == usual.lines[0].costs["fuel"]
+
+
+def test_each_page_has_fewer_settings_than_the_next():
+    counts = [sum(setting.page == page for setting in settings.SETTINGS) for page in settings.PAGES]
+    assert 0 < counts[0] < counts[1] < counts[2] and sum(counts) == len(settings.SETTINGS)

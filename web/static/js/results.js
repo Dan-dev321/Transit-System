@@ -5,7 +5,7 @@ import { network, onPlanChange, plan } from "./plan.js";
 import * as drawing from "./results-map.js";
 import * as live from "./live.js";
 import { isOpen, onScreenChange } from "./screen.js";
-import { badge, byId, count, euros, figures, roughly, showStatus, textSpan } from "./ui.js";
+import { badge, balance, byId, count, euros, figures, hourBars, roughly, showStatus, textSpan, tiles } from "./ui.js";
 
 let latest = 0;             // counts requests, so that a slow old answer is ignored
 let working = false;
@@ -49,8 +49,8 @@ function draw() {
   if (!results || !isOpen("results")) return;
   const { riders, share, cost, income, cost_each, vehicles_each } = results;
   const profit = income - cost;
-  byId("riders").textContent = roughly(riders);
-  byId("riders-share").textContent = `journeys, ${share}% of the trips that could switch`;
+  byId("usual-tiles").replaceChildren(...tiles([
+    [roughly(riders), "journeys"], [`${share}%`, "of trips that could switch"], [balance(profit), profit < 0 ? "loss" : "profit"]]));
   fill("money-figures", [
     ["Fares", euros(income)],
     ["Running costs", euros(cost)],
@@ -89,8 +89,11 @@ function drawDays() {
     for (const text of cells) row.insertCell().append(String(text));
     return row;
   }));
+  byId("today-tiles").replaceChildren(...tiles([
+    [today.journeys.toLocaleString(), today.journeys === 1 ? "journey" : "journeys"],
+    [today.wait_min === null ? "–" : `${Math.round(today.wait_min)} min`, "average wait"],
+    [today.turned_away.toLocaleString(), "times too full"]]));
   byId("today-notes").textContent = [
-    today.wait_min === null ? "" : `People have waited ${today.wait_min} minutes on average today.`,
     today.gave_up ? `${count(today.gave_up, "person").replace("persons", "people")} gave up.` : "",
     today.cancelled ? `${count(today.cancelled, "departure")} didn't run, because no vehicle was back in time.` : "",
   ].join(" ");
@@ -119,13 +122,7 @@ function drawRoutes() {
 }
 
 function drawHours() {
-  const busiest = Math.max(...results.by_hour, 1);
-  byId("rider-hours").replaceChildren(...results.by_hour.map((riders, hour) => {
-    const bar = document.createElement("div");
-    bar.title = `${hour}:00 to ${hour + 1}:00, ${roughly(riders)} journeys`;
-    bar.append(Object.assign(document.createElement("i"), { style: `height: ${100 * riders / busiest}%` }));
-    return bar;
-  }));
+  byId("rider-hours").replaceChildren(hourBars(results.by_hour, { color: "var(--sign-green)", describe: (riders) => `${roughly(riders)} journeys` }));
 }
 
 // ---------------------------------------------------------------- what the map shows

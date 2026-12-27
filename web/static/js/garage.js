@@ -1,7 +1,7 @@
 // The garage: the types of vehicle that a plan's routes can use.
 
 import { change, network, run, vehicleCalled } from "./plan.js";
-import { badge, byId, inputBox, redraw, smallButton, textSpan } from "./ui.js";
+import { badge, binButton, byId, inputBox, redraw, smallButton, textSpan } from "./ui.js";
 
 // The limits are the same as those in transit/vehicles.py.
 const NUMBERS = [
@@ -72,9 +72,9 @@ function drawVehicle(vehicle) {
   if (users.length) {
     box.append(Object.assign(document.createElement("p"), { className: "hint", textContent: "To remove it, first give its routes another vehicle." }));
   } else if (network().garage.length > 1) {
-    box.append(smallButton("Remove", () => run(() => change((copy) => {
+    box.append(binButton(`Remove ${name}`, () => run(() => change((copy) => {
       copy.garage = copy.garage.filter((other) => other.id !== id);
-    }))));
+    })), "Remove"));
   }
   return box;
 }

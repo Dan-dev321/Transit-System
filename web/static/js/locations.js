@@ -9,7 +9,7 @@ import * as plan from "./plan.js";
 import * as results from "./results.js";
 import { update } from "./screen.js";
 import * as settings from "./settings.js";
-import { byId, inKm, isBusy, showStatus, smallButton, textSpan, waitFor } from "./ui.js";
+import { binButton, byId, inKm, isBusy, showStatus, smallButton, textSpan, waitFor } from "./ui.js";
 
 const START_RADIUS_M = 2000;
 const DOWNLOADING = "Downloading. A town takes seconds; a city can take a few minutes.";
@@ -36,11 +36,7 @@ async function showSavedList() {
   byId("saved-list").replaceChildren(...saved.map((location) => {
     const row = choiceButton(location.name, inKm(location.radius_m), () => openLocation(location.id));
     row.firstChild.setAttribute("aria-current", location.id === openId);
-    const remove = smallButton("×", () => askToDelete(row, location));
-    remove.className = "remove";
-    remove.title = `Delete ${location.name}`;
-    remove.setAttribute("aria-label", remove.title);
-    row.append(remove);
+    row.append(binButton(`Delete ${location.name}`, () => askToDelete(row, location)));
     return row;
   }));
   return saved;
@@ -54,7 +50,7 @@ function askToDelete(row, location) {
     question.replaceWith(row);
     row.lastChild.focus();
   });
-  question.append(textSpan(`Delete ${location.name}?`), smallButton("Delete", () => deleteLocation(location.id)), keep);
+  question.append(textSpan(`Delete ${location.name}?`), binButton(`Delete ${location.name}`, () => deleteLocation(location.id), "Delete"), keep);
   row.replaceWith(question);
   keep.focus();
 }
@@ -80,7 +76,6 @@ async function openAnother() {
     await openLocation(saved[0].id);
   } else {
     byId("sign-name").textContent = "Transit System";
-    byId("sign-detail").textContent = "Choose a location to begin";
     showWorldMap();
   }
 }
@@ -97,7 +92,6 @@ async function openLocation(id) {
     resetForm();
     const counts = map.showLocation(location);
     byId("sign-name").textContent = location.name;
-    byId("sign-detail").textContent = isOutdated ? "Needs downloading again" : `${inKm(location.radius_m)} radius`;
     byId("plans-for").textContent = location.name;
     listLayers(counts);
     demand.setLocation(id, location);

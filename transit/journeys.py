@@ -14,11 +14,13 @@ import numpy as np
 
 from transit import assumptions as guess
 from transit.geometry import to_metres
-from transit.lines import Line
+from transit.lines import Line, break_after
 from transit.network import LOOP
 from transit.settings import make_rules
 
-METRES_PER_MIN = guess.WALKING_KPH * 1000 / 60 / guess.DETOUR      # in a straight line
+def metres_per_min(rules) -> float:
+    """How far people get on foot, measured in a straight line."""
+    return rules.walking_kph * 1000 / 60 / guess.DETOUR
 
 
 @dataclass
@@ -29,12 +31,17 @@ class Service:
     stops: list[int]                # positions in the list of stops
     ride_min: list[float]           # from each stop to the next; a loop has one more
     is_loop: bool
+    break_min: float = 0            # how long a loop waits at its first stop
 
     def after(self, call: int) -> int | None:
         """The call after this one, or None at the end of the line."""
         if call + 1 < len(self.stops):
             return call + 1
         return 0 if self.is_loop else None
+
+    def pause_before(self, call: int) -> float:
+        """Minutes that people already on board wait before it leaves this call."""
+        return self.break_min if call == 0 else 0
 
 
 @dataclass
@@ -61,7 +68,7 @@ class Loads:
     riding_min: float = 0
 
 
-def make_services(lines: list[Line], stop_number: dict[str, int]) -> list[Service]:
+def make_services(lines: list[Line], stop_number: dict[str, int], rules=make_rules()) -> list[Service]:
     services = []
     for i, line in enumerate(lines):
         for legs, going_back in ((line.out, False), (line.back, True)):
@@ -70,7 +77,8 @@ def make_services(lines: list[Line], stop_number: dict[str, int]) -> list[Servic
                 calls = [legs[0].start] + [leg.end for leg in legs]
                 services.append(Service(
                     i, going_back, [stop_number[s] for s in (calls[:-1] if is_loop else calls)],
-                    [(leg.seconds + line.vehicle.seconds_at_stop) / 60 for leg in legs], is_loop))
+                    [(leg.seconds + line.vehicle.seconds_at_stop) / 60 for leg in legs], is_loop,
+                    break_after(sum(leg.seconds + line.vehicle.seconds_at_stop for leg in legs) / 60, rules) if is_loop else 0))
     return services
 
 
@@ -89,7 +97,7 @@ class Journeys:
                 if departures[s] > 0 and service.after(call) is not None:
                     self.calls_at[stop].append((s, call))
 
-        apart = np.linalg.norm(positions[:, None] - positions[None, :], axis=2) / METRES_PER_MIN
+        apart = np.linalg.norm(positions[:, None] - positions[None, :], axis=2) / metres_per_min(rules)
         self.change_walk = np.where(apart <= rules.longest_change, apart * rules.walking_feels, np.inf)
 
         # Work backwards. With no more vehicles, people must already be where they are
@@ -129,9 +137,9 @@ class Journeys:
                 if following is None:
                     continue
                 stop = time_after[service.stops[following]]
-                left[call] = service.ride_min[call] + np.minimum(stop, left[following])
+                left[call] = service.ride_min[call] + np.minimum(stop, left[following] + service.pause_before(following))
             for call, stop in enumerate(service.stops):
-                off[call] = time_after[stop] <= left[call]
+                off[call] = time_after[stop] <= left[call] + service.pause_before(call)
             on_vehicle.append(left)
             gets_off.append(off)
 
@@ -175,6 +183,7 @@ class Journeys:
                         leaving[stop] = 0           # these people have finished
                         people[strategy.walks_to[stop], everywhere] += leaving
                         on_board = on_board - np.where(strategy.gets_off[s][call], on_board, 0)
+                        loads.riding_min += on_board.sum() * service.pause_before(call)
                         if lap == 0:
                             on_board = on_board + boarding[s][call]
                         if service.after(call) is not None:
@@ -241,10 +250,10 @@ class Access:
         self.nearby = [np.flatnonzero(row <= self.longest_walk) for row in self.minutes]
 
 
-def walk_to_stops(places: list, stops: np.ndarray, centre, longest_walk: float = guess.LONGEST_WALK_MIN) -> Access:
+def walk_to_stops(places: list, stops: np.ndarray, centre, rules=make_rules()) -> Access:
     """`places` can be anything with a lat and lon."""
     positions = np.array([to_metres((p.lat, p.lon), centre) for p in places]).reshape(-1, 2)
-    return Access(np.linalg.norm(positions[:, None] - stops[None, :], axis=2) / METRES_PER_MIN, longest_walk)
+    return Access(np.linalg.norm(positions[:, None] - stops[None, :], axis=2) / metres_per_min(rules), rules.longest_walk)
 
 
 def door_to_door(access: Access, time: np.ndarray, walking_feels: float = guess.WALKING_FEELS) -> DoorToDoor:

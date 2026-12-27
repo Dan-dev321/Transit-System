@@ -13,24 +13,38 @@
   <main><div id="map" aria-label="Map"></div></main>
 
   <div id="controls">
-    <!-- The green road sign shows what is open. It is also the button for opening something else -->
-    <button type="button" id="sign" class="sign" aria-expanded="false" aria-controls="locations">
-      <span id="sign-name">Transit System</span>
-      <span id="sign-detail">Choose a location to begin</span>
-    </button>
+    <!-- ================ top: everything that is always needed ================ -->
+    <header id="bar">
+      <!-- The green road sign shows what is open. It is also the button for opening something else -->
+      <button type="button" id="sign" class="sign" aria-expanded="false" aria-controls="locations">
+        <span id="sign-name">Transit System</span><span data-icon="down"></span>
+      </button>
+      <div id="modes" role="group" aria-label="Mode" hidden>
+        <button type="button" value="watch" class="icon" data-icon="eye" aria-label="Watch" aria-pressed="true"></button>
+        <button type="button" value="edit" class="icon" data-icon="pencil" aria-label="Edit" aria-pressed="false"></button>
+        <button type="button" value="events" class="icon" data-icon="calendar" aria-label="Events" aria-pressed="false"></button>
+      </div>
+      <div id="clock" role="group" aria-label="Clock" hidden>
+        <button type="button" id="play" class="icon"></button>
+        <select id="speed" aria-label="Speed">
+          <option value="1">1×</option><option value="15">15×</option><option value="60">60×</option><option value="300">300×</option>
+        </select>
+        <button type="button" id="skip" class="icon" data-icon="skip" aria-label="Skip an hour"></button>
+        <button type="button" id="undo" class="icon edit-only" data-icon="undo" aria-label="Undo"></button>
+      </div>
+      <div id="corner" hidden>
+        <p id="now"><span id="day"></span> <strong id="time"></strong></p>
+        <p id="money"></p>
+        <button type="button" class="icon" data-drawer="results" data-icon="chart" aria-label="Results"></button>
+        <button type="button" class="icon" data-drawer="settings" data-icon="gear" aria-label="Settings"></button>
+      </div>
+    </header>
 
-    <div id="modes" class="switch plate" role="group" aria-label="Mode" hidden>
-      <button type="button" value="watch" aria-pressed="true">Watch</button>
-      <button type="button" value="edit" aria-pressed="false">Edit</button>
-      <button type="button" value="events" aria-pressed="false">Events</button>
-    </div>
-
-    <div id="tools" class="plate" hidden>
-      <button type="button" id="undo" class="edit-only">Undo</button>
-      <button type="button" class="watch-only" data-drawer="buildings">Map</button>
-      <button type="button" class="watch-only" data-drawer="people">People</button>
-      <button type="button" class="watch-only" data-drawer="results">Results</button>
-      <button type="button" data-drawer="settings">Settings</button>
+    <!-- What the map shows, under its zoom buttons -->
+    <div id="map-tools" class="plate" role="group" aria-label="Map view" hidden>
+      <button type="button" id="view-3d" class="icon" aria-label="Tilt the map" aria-pressed="false">3D</button>
+      <button type="button" class="icon" data-drawer="buildings" data-icon="layers" aria-label="Buildings and names"></button>
+      <button type="button" class="icon" data-drawer="people" data-icon="people" aria-label="Where people live and go"></button>
     </div>
 
     <!-- ================ left: locations and plans ================ -->
@@ -42,7 +56,7 @@
           <button type="button" id="new-plan" class="link">New</button>
           <button type="button" id="copy-plan" class="link">Copy</button>
           <button type="button" id="rename-plan" class="link">Rename</button>
-          <button type="button" id="delete-plan" class="link">Delete</button>
+          <button type="button" id="delete-plan" class="icon bin" data-icon="bin" aria-label="Delete this plan" title="Delete this plan"></button>
         </div>
         <form id="plan-form" class="card" hidden></form>
       </section>
@@ -126,17 +140,15 @@
     </aside>
 
     <aside id="results" class="drawer right plate" aria-label="Results" hidden>
-      <h2>Days so far</h2>
-      <table id="days-table" class="table">
-        <thead><tr><th>Day</th><th>Journeys</th><th>Fares</th><th>Cost</th><th>Couldn't fit</th></tr></thead>
-        <tbody></tbody>
-      </table>
+      <h2>Today</h2>
+      <div id="today-tiles" class="tiles"></div>
       <p id="today-notes" class="hint"></p>
-      <button type="button" id="start-again" class="link">Start again from day 1</button>
 
       <h2>What to expect on a typical day</h2>
-      <p><strong id="riders"></strong> <span id="riders-share"></span></p>
+      <div id="usual-tiles" class="tiles"></div>
       <div id="result-warnings"></div>
+      <h3>Journeys through the day</h3>
+      <div id="rider-hours"></div>
 
       <h2>Show on the map</h2>
       <div id="result-view" class="switch" role="group" aria-label="Show on the map">
@@ -146,45 +158,63 @@
       </div>
       <div id="result-key" class="key" hidden></div>
 
-      <h2>Money for one day</h2>
-      <ul id="money-figures" class="figures"></ul>
       <div id="route-results-block">
-        <h2>Routes</h2>
+        <h2>Routes, on a typical day</h2>
         <table id="route-results" class="table">
           <thead><tr><th>Route</th><th>Passengers</th><th>Fares</th><th>Cost</th></tr></thead>
           <tbody></tbody>
         </table>
       </div>
-      <h2>Journeys</h2>
-      <ul id="journey-figures" class="figures"></ul>
-      <h2>Expected through the day</h2>
-      <div id="rider-hours"></div>
-      <div class="hour-labels" aria-hidden="true"><span>00:00</span><span>06:00</span><span>12:00</span><span>18:00</span><span>24:00</span></div>
-      <h2>Reaching a stop</h2>
-      <ul id="reach-figures" class="figures"></ul>
-      <div id="far-areas-block">
-        <h3>Most people without a stop nearby</h3>
-        <ul id="far-areas" class="figures"></ul>
-      </div>
-      <h2>Journeys by purpose</h2>
-      <ul id="riders-by-purpose" class="figures"></ul>
+
+      <details class="group">
+        <summary><span>Day by day</span></summary>
+        <div>
+          <table id="days-table" class="table">
+            <thead><tr><th>Day</th><th>Journeys</th><th>Fares</th><th>Cost</th><th>Couldn't fit</th></tr></thead>
+            <tbody></tbody>
+          </table>
+          <button type="button" id="start-again" class="link">Start again from day 1</button>
+        </div>
+      </details>
+      <details class="group">
+        <summary><span>All the figures</span></summary>
+        <div>
+          <h3>Money for one day</h3>
+          <ul id="money-figures" class="figures"></ul>
+          <h3>Journeys</h3>
+          <ul id="journey-figures" class="figures"></ul>
+          <h3>Reaching a stop</h3>
+          <ul id="reach-figures" class="figures"></ul>
+          <div id="far-areas-block">
+            <h3>Most people without a stop nearby</h3>
+            <ul id="far-areas" class="figures"></ul>
+          </div>
+          <h3>Journeys by purpose</h3>
+          <ul id="riders-by-purpose" class="figures"></ul>
+        </div>
+      </details>
     </aside>
 
     <aside id="settings" class="drawer right plate" aria-label="Settings" hidden>
       <div id="settings-page" class="switch" role="group" aria-label="Settings">
-        <button type="button" value="custom" aria-pressed="true">Custom</button>
+        <button type="button" value="everyday" aria-pressed="true">Everyday</button>
         <button type="button" value="advanced" aria-pressed="false">Advanced</button>
         <button type="button" value="garage" aria-pressed="false">Garage</button>
+      </div>
+      <div id="everything-top" class="row" hidden>
+        <h2>Every setting</h2>
+        <input id="settings-search" type="search" placeholder="Find a setting" aria-label="Find a setting">
+        <button type="button" id="less-settings">Show fewer</button>
       </div>
       <p id="fitted-warning" class="warning" hidden>You've changed how people make choices. The usual values were matched to Kilkenny's real passenger numbers, so results may be less realistic.</p>
       <div id="settings-lists">
         <div id="settings-rows"></div>
         <div id="flows-block" class="setting">
-          <h3>Coming and going each day</h3>
           <p class="hint">Each is a percentage of the residents, so 300% means three visitors for every resident.</p>
           <div id="flows"></div>
         </div>
       </div>
+      <button type="button" id="all-settings">Every setting…</button>
       <div id="garage" hidden></div>
     </aside>
 
@@ -217,17 +247,6 @@
       <p id="status" role="status" hidden><span id="status-text"></span><button type="button" id="close-status" aria-label="Close this message">×</button></p>
 
       <div id="bars">
-        <div id="clock-bar" class="bar plate" hidden>
-          <p><span id="day"></span> <strong id="time"></strong></p>
-          <button type="button" id="play">Pause</button>
-          <div id="speeds" class="switch" role="group" aria-label="Speed">
-            <button type="button" value="1">1×</button>
-            <button type="button" value="15">15×</button>
-            <button type="button" value="60">60×</button>
-            <button type="button" value="300">300×</button>
-          </div>
-          <button type="button" id="skip">Skip an hour</button>
-        </div>
         <div id="watch-bar" class="bar plate" hidden>
           <div id="watch-routes" class="badges"></div>
           <p id="headline"></p>
@@ -256,7 +275,7 @@
             <div><span class="label" id="color-label">Colour</span><div id="route-colors" role="group" aria-labelledby="color-label"></div></div>
             <div class="actions">
               <button type="button" id="show-stops"></button>
-              <button type="button" id="delete-route">Delete</button>
+              <button type="button" id="delete-route" class="icon bin" data-icon="bin" aria-label="Delete this route" title="Delete this route"></button>
               <button type="button" id="done" class="main-action">Done</button>
             </div>
           </div>

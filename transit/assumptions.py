@@ -8,7 +8,7 @@ from transit.land_use import EDUCATION, HEALTH, INDUSTRY, LEISURE, OFFICE, SHOP,
 # ---------------------------------------------------------------- who lives here
 
 PEOPLE_PER_HOME = 2.74
-HOMES_OCCUPIED = 0.92           # the rest are empty or holiday homes
+HOMES_OCCUPIED = 92             # percent; the rest are empty or holiday homes
 
 # OpenStreetMap often draws a block of flats or a row of houses as one building.
 LARGE_HOME_M2 = 300             # a home covering more ground than this is really several
@@ -94,6 +94,8 @@ STUDENT_FARE = 50               # percentage of the full fare
 PEAK_HOURS = {7, 8, 16, 17}     # when a higher fare can be charged
 RETIRED_FARE = 0                # they travel free in Ireland
 
+BREAK_SHARE = 10                # a driver's rest at the end of the line, as % of the journey
+SHORTEST_BREAK_MIN = 5
 DRIVER_COST = 45                # for each hour a vehicle is on the road, with other staff
 FUEL_PRICE = 1.70               # a litre
 CAR_LITRES_PER_100KM = 7

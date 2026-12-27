@@ -4,7 +4,7 @@
 // works out the other one (transit/lines.py).
 
 import { lineOf } from "./plan.js";
-import { clock, count, inputBox, minutesOf, smallButton } from "./ui.js";
+import { binButton, clock, count, inputBox, minutesOf, smallButton } from "./ui.js";
 
 const DAY = 24 * 60;
 
@@ -73,9 +73,7 @@ function row(period, spell, i, change) {
     (text) => change((route) => Object.assign(route.periods[i], { buses: whole(text), every: null })));
   box("every", { ...number, value: period.every ?? spell?.every ?? "" }, period.every === null,
     (text) => change((route) => Object.assign(route.periods[i], { every: whole(text), buses: null })));
-  const remove = smallButton("×", () => change((route) => { route.periods.splice(i, 1); }));
-  remove.className = "remove";
-  remove.setAttribute("aria-label", `Remove period ${i + 1}`);
+  const remove = binButton(`Remove period ${i + 1}`, () => change((route) => { route.periods.splice(i, 1); }));
   element.insertCell().append(remove);
   return element;
 }

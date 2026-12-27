@@ -23,8 +23,13 @@ class LineUse:
     boardings: float = 0
     fullest: float = 0              # most people on one vehicle, on average
     fullest_hour: int | None = None
-    cost: float = 0                 # to run for one day
+    fullness: list[float] = field(default_factory=lambda: [0.0] * 24)   # the same, for each hour
+    costs: dict[str, float] = field(default_factory=dict)               # to run for one day
     income: float = 0               # fares, shared between routes by how many people each carries
+
+    @property
+    def cost(self) -> float:
+        return sum(self.costs.values())
 
 
 @dataclass
@@ -70,8 +75,8 @@ class Forecast:
         zones, centre = demand.people.zones, (location.lat, location.lon)
         number = {stop.id: i for i, stop in enumerate(network.stops)}
         self.positions = np.array([to_metres(stop.point, centre) for stop in network.stops]).reshape(-1, 2)
-        self.services = make_services(lines, number)
-        self.access = walk_to_stops(zones, self.positions, centre, rules.longest_walk)
+        self.services = make_services(lines, number, rules)
+        self.access = walk_to_stops(zones, self.positions, centre, rules)
         self.winnable, self.driving = _who_could_switch(zones, rules.can_drive / 100)
         # Fares can be different at busy times.
         self.fares = {is_peak: {purpose.id: _who_pays(purpose, rules, is_peak) for purpose in demand.day.purposes}
@@ -134,10 +139,10 @@ def count_passengers(demand: Demand, network: Network, lines: list[Line], locati
         fixed_cost=fixed_cost(network, rules),
         riders_from=np.zeros(len(zones)), trips_from=everything.sum(axis=1) + everything.sum(axis=0),
         average_walk_min=0, average_wait_min=0, average_ride_min=0, vehicles_each=0,
-        lines=[LineUse(cost=running_cost(line, rules)) for line in lines],
+        lines=[LineUse(costs=running_costs(line, rules)) for line in lines],
         stop_boardings=np.zeros(len(network.stops)),
         leg_loads=[([0.0] * len(line.out), [0.0] * len(line.back)) for line in lines],
-        walk_from_homes=_nearest_walk(location.neighbourhoods, forecast.positions, (location.lat, location.lon)),
+        walk_from_homes=_nearest_walk(location.neighbourhoods, forecast.positions, (location.lat, location.lon), rules),
     )
 
     walking = waiting = riding = 0.0
@@ -178,12 +183,16 @@ def fixed_cost(network: Network, rules) -> float:
     return rules.overheads + rules.stop_cost * len(network.stops)
 
 
-def running_cost(line: Line, rules=make_rules()) -> float:
-    """What one day costs: drivers, distance, and having the vehicles at all."""
+def running_costs(line: Line, rules=make_rules()) -> dict[str, float]:
+    """What one day costs, in parts."""
     timetable, vehicle = line.timetable, line.vehicle
     hours = timetable.departures * timetable.round_trip_min / 60
-    per_km = vehicle.litres_per_100km / 100 * rules.fuel_price + vehicle.repairs_per_km
-    return hours * rules.driver_cost + timetable.km_per_day * per_km + timetable.vehicles * vehicle.cost_per_day
+    return {
+        "drivers": hours * rules.driver_cost,
+        "fuel": timetable.km_per_day * vehicle.litres_per_100km / 100 * rules.fuel_price,
+        "repairs": timetable.km_per_day * vehicle.repairs_per_km,
+        "vehicles": timetable.vehicles * vehicle.cost_per_day,
+    }
 
 
 def _who_pays(purpose, rules, is_peak: bool = False) -> dict[float, float]:
@@ -227,14 +236,16 @@ def _record_loads(result: Passengers, services: list, departures: list, loads, h
         for leg in range(len(legs)):
             legs[leg] += float(on_board[leg])
         line = result.lines[service.line]
-        if runs and on_board.max() / runs > line.fullest:
-            line.fullest, line.fullest_hour = float(on_board.max() / runs), hour
+        if runs:
+            line.fullness[hour] = max(line.fullness[hour], float(on_board.max() / runs))
+        if line.fullness[hour] > line.fullest:
+            line.fullest, line.fullest_hour = line.fullness[hour], hour
 
 
-def _nearest_walk(places: list, stops: np.ndarray, centre) -> np.ndarray:
+def _nearest_walk(places: list, stops: np.ndarray, centre, rules) -> np.ndarray:
     if not len(stops) or not places:
         return np.full(len(places), np.inf)
-    return walk_to_stops(places, stops, centre).minutes.min(axis=1)
+    return walk_to_stops(places, stops, centre, rules).minutes.min(axis=1)
 
 
 def _find_problems(result: Passengers, lines: list[Line]) -> list[str]:

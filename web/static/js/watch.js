@@ -7,7 +7,10 @@ import * as live from "./live.js";
 import * as liveMap from "./live-map.js";
 import * as results from "./results.js";
 import { isEditing, isOpen, onScreenChange, update } from "./screen.js";
-import { badge, byId, clock, euros, figures, km, roughly, smallButton, textSpan, vehicles } from "./ui.js";
+import { symbol } from "./symbols.js";
+import {
+  badge, balance, byId, clock, count, euros, figures, hourBars, km, roughly, smallButton, textSpan, tiles, vehicles,
+} from "./ui.js";
 
 let selected = null;        // { kind: "route", "stop" or "vehicle", id }
 
@@ -17,6 +20,7 @@ export const onSelect = (action) => { whenSelected = action; };
 
 function select(choice) {
   selected = choice;
+  byId("card").scrollTop = 0;
   liveMap.select(choice?.kind === "vehicle" ? choice.id : null);
   if (!liveMap.isFollowing(choice?.id)) liveMap.follow(null);
   if (choice && isOpen("locations")) update({ drawer: null });      // the card goes where that drawer is
@@ -47,12 +51,15 @@ function draw() {
 
 // The parts of the bar and the card that change as the world runs.
 let liveRows = () => [];        // figures for the card
+let liveWords = () => "";       // and a sentence
 live.onTick(() => {
   if (isEditing() || !plan.answer) return;
   drawHeadline();
   if (selected?.kind === "vehicle" && !live.whereIs(selected.id)) return select(null);     // it has finished
   const list = document.querySelector("#card [data-live]");
   if (list) list.replaceChildren(...figures(liveRows()).children);
+  const words = document.querySelector("#card [data-words]");
+  if (words) words.textContent = liveWords();
   lookCloser();
 });
 
@@ -130,42 +137,90 @@ function drawBar() {
   drawHeadline();
 }
 
+// The bar only needs words when there is nothing else to look at.
 function drawHeadline() {
-  const today = live.getToday();
-  byId("headline").replaceChildren(...(!network().routes.length ? ["There are no routes yet. Press Edit to draw one."]
-    : !today ? ["Getting the day ready…"]
-    : ["Today: ", strong(today.journeys.toLocaleString()), today.journeys === 1 ? " journey, " : " journeys, ", strong(euros(today.income)), " in fares, ", strong(euros(today.cost)), " spent",
-      ...(today.turned_away ? [", ", strong(today.turned_away.toLocaleString()), " couldn't fit on"] : [])]));
+  const text = network().routes.length ? "" : "There are no routes yet. Press Edit, the pencil, to draw one.";
+  if (byId("headline").textContent !== text) byId("headline").textContent = text;
 }
 
-const strong = (text) => Object.assign(document.createElement("strong"), { textContent: text });
+let showsFigures = false;       // whether "All the figures" is open, so that it stays that way
 
 function drawRoute(route) {
   const line = lineOf(route.id), use = results.forRoute(route.id), vehicle = vehicleCalled(route.vehicle);
   const edit = smallButton("Edit this route", () => whenEditing(route.id));
+  edit.prepend(symbol("pencil"));
   if (route.stops.length < 2) {
     return showCard(badge(route), [textSpan("This route isn't finished."), edit], () => select(null));
   }
-  const rows = [
-    ["Vehicle", vehicle.name],
-    ...(route.periods.length ? line.spells.map(({ start, end, every, vehicles: buses }) =>
-      [`${clock(start)}–${clock(end)}`, `${vehicles(plan.answer.modes, vehicle, buses)}, every ${every} min`])
-      : [["Runs", `every ${route.every} min, ${clock(route.first)} to ${clock(route.last)}`]]),
-    ["Length", km(line.metres_out)],
-    ["Round trip with breaks", `${Math.round(line.round_trip_min)} min`],
-    ["Vehicles needed", vehicles(plan.answer.modes, vehicle, line.vehicles)],
+  const now = Object.assign(document.createElement("p"), { className: "hint" });
+  now.setAttribute("aria-live", "off");
+  liveWords = () => {
+    const out = live.allVehicles().filter(({ hop }) => hop.route === route.id).length;
+    return `Now: ${vehicles(plan.answer.modes, vehicle, out)} out, ${count(live.getToday()?.by_route[route.id] ?? 0, "passenger")} so far today.`;
+  };
+  now.dataset.words = "";
+  now.textContent = liveWords();
+
+  const summary = [heading("On a typical day")];
+  if (use) {
+    const profit = use.income - use.cost, box = document.createElement("div");
+    box.className = "tiles";
+    box.append(...tiles([[roughly(use.boardings), "passengers"],
+      [use.wait_min === null ? "–" : `${use.wait_min} min`, "usual wait"], [balance(profit), profit < 0 ? "loss" : "profit"]]));
+    summary.push(box, heading(`People on the fullest ${vehicles(plan.answer.modes, vehicle, 1).slice(2)}`),
+      hourBars(use.fullness, { color: route.color, full: use.capacity, describe: (people) => `${people} of ${use.capacity} people` }));
+  }
+  showCard(badge(route), [now, ...summary, heading("What runs"), whatRuns(route, line, vehicle), edit, allFigures(line, use, vehicle)], () => select(null));
+}
+
+function whatRuns(route, line, vehicle) {
+  const wholeDay = route.periods.length === 0;
+  return figures(line.spells.map(({ start, end, every, vehicles: number }) =>
+    [`${number} × ${vehicle.name}`, `${wholeDay ? "All day" : `${clock(start)} to ${clock(end)}`}, every ${every} min`]));
+}
+
+// For people who like numbers.
+function allFigures(line, use, vehicle) {
+  const metres = line.metres_out + line.metres_back, km_a_day = line.km_per_day;
+  const each = (total, amount, decimals = 2) => (amount > 0 ? euros(total / amount, decimals) : "–");
+  const part = (name, rows) => [heading(name), figures(rows)];
+  const box = document.createElement("details");
+  box.className = "group";
+  box.open = showsFigures;
+  box.addEventListener("toggle", () => { showsFigures = box.open; });
+  const summary = document.createElement("summary");
+  summary.append(textSpan("All the figures"));
+  const inside = document.createElement("div");
+  inside.append(
+    ...part("The route", [
+      ["Stops", String(line.legs.length + (line.metres_back ? 1 : 0))],
+      ["Length, one way", km(line.metres_out)],
+      ["Average speed with stops", `${Math.round(metres / 1000 / ((line.minutes_out + line.minutes_back) / 60))} km/h`],
+      ["Round trip with breaks", `${Math.round(line.round_trip_min)} min`],
+      ["Vehicles needed", String(line.vehicles)],
+      ["Departures a day", String(line.departures)],
+      ["Distance a day", `${Math.round(km_a_day).toLocaleString()} km`],
+    ]),
     ...(use ? [
-      ["Expected passengers a day", roughly(use.boardings)],
-      ["Usually fullest", `${use.fullest} of ${use.capacity} people${use.fullest_hour === null ? "" : ` at ${clock(use.fullest_hour * 60)}`}`],
-      ["Fares a day", euros(use.income)],
-      ["Running cost a day", euros(use.cost)],
-    ] : []),
-  ];
-  const now = liveFigures(() => [
-    ["On the road now", String(live.allVehicles().filter(({ hop }) => hop.route === route.id).length)],
-    ["Passengers today", (live.getToday()?.by_route[route.id] ?? 0).toLocaleString()],
-  ]);
-  showCard(badge(route), [now, figures(rows), edit], () => select(null));
+      ...part("Passengers", [
+        ["Usually fullest", use.fullest_hour === null ? "–" : `${use.fullest} of ${use.capacity}, at ${clock(use.fullest_hour * 60)}`],
+        ["For each departure", line.departures ? (use.boardings / line.departures).toFixed(1) : "–"],
+        ["For each kilometre", km_a_day ? (use.boardings / km_a_day).toFixed(1) : "–"],
+      ]),
+      ...part("Money for one day", [
+        ["Fares", euros(use.income)],
+        ["Drivers and staff", euros(use.costs.drivers)],
+        ["Fuel", euros(use.costs.fuel)],
+        ["Repairs and tyres", euros(use.costs.repairs)],
+        [`Owning the ${vehicle.name}`, euros(use.costs.vehicles)],
+        ["All costs", euros(use.cost)],
+        ["Cost for each passenger", each(use.cost, use.boardings)],
+        ["Cost for each kilometre", each(use.cost, km_a_day)],
+        ["Share of costs paid by fares", use.cost ? `${Math.round(100 * use.income / use.cost)}%` : "–"],
+      ])] : []),
+  );
+  box.append(summary, inside);
+  return box;
 }
 
 function drawStop(stop) {

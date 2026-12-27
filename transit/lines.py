@@ -16,7 +16,10 @@ from transit.vehicles import VehicleType
 # What a mode runs on -> the class that finds paths for it.
 PATHFINDERS = {"roads": RoadPaths}
 
-BREAK_SHARE = 0.1       # rest at the end of the line, as a share of the journey
+
+def break_after(minutes: float, rules) -> float:
+    """How long the driver rests at the end of the line."""
+    return max(rules.shortest_break, rules.break_share / 100 * minutes)
 
 
 @dataclass
@@ -128,7 +131,7 @@ def make_timetable(line: Line, rules=make_rules()) -> Timetable:
         return sum(leg.seconds + line.vehicle.seconds_at_stop for leg in legs) / 60
 
     out, back = minutes(line.out), minutes(line.back)
-    breaks = sum(max(rules.shortest_break, BREAK_SHARE * journey) for journey in (out, back) if journey > 0)
+    breaks = sum(break_after(journey, rules) for journey in (out, back) if journey > 0)
     round_trip = out + back + breaks
     spells = _make_spells(line.route, round_trip) if line.out else []
     departures = sum(len(spell.times) for spell in spells)

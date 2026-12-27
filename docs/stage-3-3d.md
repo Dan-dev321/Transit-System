@@ -9,7 +9,7 @@ It only changes what you see. The simulation doesn't know that it exists.
 | Far away | Pictures with a number, as in 2D |
 | Close | Models that you can click and follow |
 
-There are three models: small, single-decker and double-decker. The model depends on how many people fit, so a vehicle of your own gets the nearest one. In countries that drive on the right, change **Side of the road, in 3D** under **Settings > Advanced > Visuals**. The doors change sides too.
+There are three models: small, single-decker and double-decker. The model depends on how many people fit, so a vehicle of your own gets the nearest one. In countries that drive on the right, change **Side of the road, in 3D** under **Settings > Advanced > Visuals and speed**. The doors change sides too.
 
 ## The path through the code
 
@@ -56,7 +56,7 @@ Write another function like `makeBus` in `bus-model.js`, and choose it in `model
 
 ## If it is slow
 
-A tilted map shows much more of the town than a flat one. Zoom in, or choose **Balanced** or **Fastest** under **Settings > Advanced > Visuals**.
+A tilted map shows much more of the town than a flat one. Zoom in, or choose **Balanced** or **Fastest** under **Settings > Advanced > Visuals and speed**.
 
 ## Check your understanding
 

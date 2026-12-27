@@ -29,7 +29,7 @@ function drawMap() {
 }
 
 onPlanChange(() => {
-  if (plan.answer) byId("sign-detail").textContent = plan.answer.network.name;
+  byId("sign").title = plan.answer ? `${plan.answer.network.name}. Press to change it` : "";
   drawMap();
 });
 onScreenChange((now, before) => {

@@ -13,7 +13,7 @@ from transit.journeys import Journeys, Service, _choose_routes, make_services
 from transit.lines import Pathfinders, trace
 from transit.location import Road, Stop
 from transit.network import LOOP
-from transit.passengers import count_passengers, departures_in_hour, running_cost
+from transit.passengers import count_passengers, departures_in_hour, running_costs
 from transit.settings import make_rules
 from web.server import create_app
 
@@ -197,7 +197,7 @@ def test_running_cost():
     line = trace(network.routes[0], network, Pathfinders(grid()))
     # 35 litres for 100 km at €1.70, and €0.60 a km for repairs.
     expected = 13 * 12.37 / 60 * 45 + 10.4 * (0.35 * 1.70 + 0.60) + 3 * 120
-    assert running_cost(line) == pytest.approx(expected, rel=0.01)
+    assert sum(running_costs(line).values()) == pytest.approx(expected, rel=0.01)
 
 
 def test_loops_and_both_directions_become_services():
